@@ -11,10 +11,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const scene = new THREE.Scene();
     // Inicia en Modo Claro por defecto
-    scene.fog = new THREE.FogExp2(0xf4f3ef, 0.00082);
+    scene.fog = new THREE.FogExp2(0xf4f3ef, 0.00078);
 
     const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 3200);
-    camera.position.set(-420, 35, 220);
+    camera.position.set(-420, 45, 230);
 
     // --- ALINEACIÓN ÓPTICA DEL 3D RESPECTO AL PANEL IZQUIERDO (350px) ---
     function updateCameraOffset() {
@@ -34,26 +34,26 @@ document.addEventListener('DOMContentLoaded', () => {
     controls.maxDistance = 1600;
     controls.minDistance = 60;
     controls.enabled = false;
-    controls.target.set(0, 30, 0);
+    controls.target.set(0, 25, 0);
 
     // =========================================================================
-    // ARQUITECTURA DE ESCENA CON GIRO REAL DE 180° (ESPEJO ARRIBA / ABAJO)
+    // ARQUITECTURA DE ESCENA CON GIRO REAL DE 180° Y MODO FUSIÓN
     // =========================================================================
     const mainGroup = new THREE.Group();
     scene.add(mainGroup);
 
-    // flipGroup rota 180° (0 <-> Math.PI) para invertir qué ciudad queda ARRIBA y cuál ABAJO sin que ninguna desaparezca
+    // flipGroup rota 180° (0 <-> Math.PI) al cambiar entre Valparaíso y Buenos Aires
     const flipGroup = new THREE.Group();
     mainGroup.add(flipGroup);
 
-    // Cara A: Valparaíso (en flip=0 está ARRIBA; en flip=PI pasa ABAJO)
+    // Cara A: Valparaíso
     const valpoSideGroup = new THREE.Group();
     const valpoThreadsGroup = new THREE.Group();
     const valpoBaseDotsGroup = new THREE.Group();
     valpoSideGroup.add(valpoThreadsGroup, valpoBaseDotsGroup);
     flipGroup.add(valpoSideGroup);
 
-    // Cara B: Buenos Aires (montada a Math.PI en modo espejo -> en flip=0 está ABAJO; en flip=PI queda ARRIBA y al derecho; en Fusión se pliega a 0)
+    // Cara B: Buenos Aires (montada a Math.PI en espejo; en Fusión se pliega a 0)
     const bairesSideGroup = new THREE.Group();
     bairesSideGroup.rotation.x = Math.PI;
     const bairesThreadsGroup = new THREE.Group();
@@ -61,25 +61,26 @@ document.addEventListener('DOMContentLoaded', () => {
     bairesSideGroup.add(bairesThreadsGroup, bairesBaseDotsGroup);
     flipGroup.add(bairesSideGroup);
 
-    // Costura horizontal sutil en y=0 que divide ambos hemisferios cuando están en espejo
+    // Costura horizontal sutil en y=0 cuando se ven ambas ciudades en espejo
     const horizonSeamGroup = new THREE.Group();
     flipGroup.add(horizonSeamGroup);
 
-    // Nodos interactivos superiores (etiquetas 3D, esferas activas, anillos y maquetas urbanas)
+    // Nodos interactivos superiores y maquetas urbanas
     const labelsGroup = new THREE.Group();
     const concretoGroup = new THREE.Group();
     const effectsGroup = new THREE.Group();
     mainGroup.add(labelsGroup, concretoGroup, effectsGroup);
 
-    // --- ESTADO GLOBAL ---
-    let isAbstract = true;
+    // --- ESTADO GLOBAL (MAPA ENCENDIDO AL INICIO, ESPEJO APAGADO POR DEFECTO, VELOCIDAD LENTA FIJA) ---
+    let isAbstract = false;           // Mapa y calles ENCENDIDOS desde el inicio
     let isLightMode = true;           // Modo Claro por defecto
-    let territoryMode = 'valpo';      // 'valpo' (Valpo arriba, BA abajo) | 'baires' (BA arriba, Valpo abajo) | 'fusion' (Ambos unidos arriba)
-    let showOppositeSide = true;      // Mantener visible u ocultar el hemisferio inferior
-    let fusionSplitVisual = false;    // En modo fusión: distinguir visualmente ondas de Chile vs. Argentina
-    let globalSpeed = 0.2;
+    let territoryMode = 'valpo';      // 'valpo' | 'baires' | 'fusion'
+    let showOppositeSide = false;     // Apagado por defecto para mayor claridad (activable con el botón)
+    let fusionSplitVisual = false;    // En Fusión: distinguir aporte por país
+    const globalSpeed = 0.2;          // Velocidad lenta y pausada constante
     let isIntroPlaying = true;
     let isFlipping = false;
+    let hasShownFirstHoverGuide = false;
     let introTimeline = null;
     let camIntroTween = null;
     let targetIntroTween = null;
@@ -92,7 +93,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const baseLines = [];
     const frictionRings = {};
     const frictionHitboxes = {};
-    const scenarioObjects = {};
+    const scenarioHitboxes = {};
     const mapLabelPlanesValpo = [];
     const mapLabelPlanesBaires = [];
     let hoveredTarget = null;
@@ -110,9 +111,76 @@ document.addEventListener('DOMContentLoaded', () => {
     const ttTitle = document.getElementById('tt-title');
     const ttMetrics = document.getElementById('tt-metrics');
     const ttData = document.getElementById('tt-data');
-    const skipIntroBtn = document.getElementById('skip-intro');
 
-    // --- COORDENADAS Y COLORES COMPARTIDOS POR LAS 6 ESQUINAS EQUIVALENTES ---
+    const skipIntroBtn = document.getElementById('skip-intro');
+    const waveGuidePopup = document.getElementById('wave-guide-popup');
+    const btnCloseGuide = document.getElementById('btn-close-guide');
+    const btnOpenGuide = document.getElementById('btn-open-guide');
+    const fusionPrereqPopup = document.getElementById('fusion-prereq-popup');
+    const btnCloseFusionPopup = document.getElementById('btn-close-fusion-popup');
+    const fusionTerritoryBtn = document.querySelector('.territory-btn[data-territory="fusion"]');
+    let fusionPopupTimer = null;
+
+    function closeFusionPrereqPopup() {
+        if (fusionPrereqPopup) fusionPrereqPopup.classList.remove('visible');
+        if (fusionPopupTimer) {
+            clearTimeout(fusionPopupTimer);
+            fusionPopupTimer = null;
+        }
+    }
+
+    function showFusionPrereqPopup() {
+        if (!fusionPrereqPopup) return;
+        fusionPrereqPopup.classList.add('visible');
+        const mirrorBtnEl = document.getElementById('btn-mirror-side');
+        if (mirrorBtnEl) {
+            mirrorBtnEl.classList.remove('highlight-nudge');
+            void mirrorBtnEl.offsetWidth;
+            mirrorBtnEl.classList.add('highlight-nudge');
+        }
+        if (fusionPopupTimer) clearTimeout(fusionPopupTimer);
+        fusionPopupTimer = setTimeout(() => {
+            closeFusionPrereqPopup();
+        }, 5200);
+    }
+
+    if (btnCloseFusionPopup) {
+        btnCloseFusionPopup.addEventListener('click', (e) => {
+            e.preventDefault();
+            closeFusionPrereqPopup();
+        });
+    }
+
+    // --- GESTIÓN DEL POP-UP EXPLICATIVO DE ONDAS Y ALTURAS ---
+    function openWaveGuide() {
+        if (!waveGuidePopup) return;
+        waveGuidePopup.classList.add('visible');
+    }
+
+    function closeWaveGuide() {
+        if (!waveGuidePopup) return;
+        waveGuidePopup.classList.remove('visible');
+    }
+
+    if (btnCloseGuide) {
+        btnCloseGuide.addEventListener('click', (e) => {
+            e.preventDefault();
+            closeWaveGuide();
+        });
+    }
+
+    if (btnOpenGuide) {
+        btnOpenGuide.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (waveGuidePopup.classList.contains('visible')) {
+                closeWaveGuide();
+            } else {
+                openWaveGuide();
+            }
+        });
+    }
+
+    // --- COORDENADAS Y COLORES DE LAS 6 ESQUINAS ---
     const cornerGeometry = {
         1: { x: 260,  z: 150,  color: 0x27a2b9, lightColor: 0x0f7d94, colorName: "Celeste" },
         2: { x: 260,  z: -150, color: 0xe5c31b, lightColor: 0xc98600, colorName: "Amarillo" },
@@ -125,396 +193,408 @@ document.addEventListener('DOMContentLoaded', () => {
     const cornerNodes = {};
 
     // =========================================================================
-    // BASE DE DATOS COMPLETA: VALPARAÍSO, BUENOS AIRES Y FUSIÓN (CONCLUSIONES)
+    // BASE DE DATOS CON LENGUAJE AMIGABLE, SIMPLE Y EXPLICATIVO
     // =========================================================================
     const DATASETS = {
         valpo: {
-            subtitle: "Valparaíso Arriba • Bs. As. Abajo",
-            leyendaTitle: "VALPARAÍSO ARRIBA · BS. AS. ABAJO",
-            leyendaDesc: "12.299 personas arriba (Plaza Sotomayor) • 3.639 reflejadas abajo (Plaza de Mayo).\nPulsa Bs. As. ↻ en el menú para girar 180° y subir Buenos Aires.",
-            cornersTitle: "Esquinas de Plaza Sotomayor",
-            scenariosTitle: "Trayectos más Frecuentes",
-            frictionsTitle: "Obstáculos en el Camino",
-            mapTitle: "PLAZA SOTOMAYOR (VALPARAÍSO, CHILE)",
-            mapRoute: "12.299 personas observadas • 539 min",
+            subtitle: "Plaza Sotomayor • Valparaíso",
+            leyendaTitle: "PLAZA SOTOMAYOR · VALPARAÍSO",
+            leyendaDesc: "12.299 personas contadas • Pasa el cursor sobre las ondas.",
+            cornersTitle: "Las 6 Esquinas",
+            scenariosTitle: "Recorridos más Comunes",
+            frictionsTitle: "Dificultades al Caminar",
+            mapTitle: "Mapa de Plaza Sotomayor (Valparaíso)",
+            mapRoute: "Observación en terreno",
             mapMetricLeftVal: "12.299 personas",
             mapMetricLeftLbl: "Contadas en las 6 esquinas",
-            mapMetricRightVal: "Hasta 56%",
-            mapMetricRightLbl: "Cruza fuera del paso",
-            mapDesc: "Muestra el Edificio de la Armada al nor-poniente, las dos islas centrales de Plaza Sotomayor (jardineras y Monumento a los Héroes de Iquique), las calles Prat, Cochrane y Blanco, y Estación Puerto.",
+            mapMetricRightVal: "Hasta un 56%",
+            mapMetricRightLbl: "Cruza fuera del paso de cebra",
+            mapDesc: "Las líneas del suelo muestran los edificios reales, las calles Prat, Cochrane y Blanco, y el Monumento central. Así puedes ver cómo las ondas pasan por encima de las calles cuando la gente corta camino.",
             corners: {
                 1: {
                     btnLabel: "1. Calle Blanco (Paraderos)",
                     spriteText: "1. CALLE BLANCO",
-                    fullName: "ESQUINA 1: CALLE BLANCO (PARADEROS)",
+                    fullName: "Esquina 1: Calle Blanco (Paraderos)",
                     shortLabel: "Calle Blanco",
                     minutosObs: 100,
                     peatonesTotal: 2650,
                     peatonesMin: 26.5,
-                    pausaLabel: "7% se detiene",
-                    pausaSub: "A esperar micro o semáforo",
+                    box1Val: "7% se detiene",
+                    box1Lbl: "A esperar micro o el semáforo",
+                    box2Val: "19% cruza por la calle",
+                    box2Lbl: "Fuera del paso de cebra",
                     cruceInformalPct: 19,
-                    vehMin: 16.0,
-                    data: "Es la esquina por donde pasa más gente de Plaza Sotomayor. Aquí bajan muchas personas de las micros para caminar hacia el Metro Puerto o ir a hacer trámites."
+                    data: "Es la esquina por donde pasa más gente de toda la plaza (unas 27 personas por minuto). Por eso desde este punto celeste nace la mayor cantidad de ondas rumbo al Metro y a los bancos."
                 },
                 2: {
                     btnLabel: "2. Salida Metro Puerto",
                     spriteText: "2. METRO PUERTO",
-                    fullName: "ESQUINA 2: SALIDA METRO PUERTO",
+                    fullName: "Esquina 2: Salida Metro Puerto",
                     shortLabel: "Metro Puerto",
                     minutosObs: 89,
                     peatonesTotal: 2350,
                     peatonesMin: 26.4,
-                    pausaLabel: "9% se detiene",
-                    pausaSub: "Comida al paso y semáforo",
+                    box1Val: "9% se detiene",
+                    box1Lbl: "Frente a locales de comida",
+                    box2Val: "27% cruza por la calle",
+                    box2Lbl: "Fuera del paso de cebra",
                     cruceInformalPct: 27,
-                    vehMin: 14.2,
-                    data: "El segundo punto con más movimiento en Valparaíso. Recibe las olas de pasajeros que salen del tren en Estación Puerto y se cruzan con los locales de comida."
+                    data: "Recibe grandes grupos de personas cada vez que llega un tren a Estación Puerto. Sus ondas amarillas suben alto cuando cruzan toda la plaza hacia el sector de oficinas."
                 },
                 3: {
-                    btnLabel: "3. Cochrane Norte (Comercio)",
+                    btnLabel: "3. Cochrane Norte (Locales)",
                     spriteText: "3. COCHRANE NORTE",
-                    fullName: "ESQUINA 3: COCHRANE NORTE (COMERCIO)",
+                    fullName: "Esquina 3: Cochrane Norte (Locales)",
                     shortLabel: "Cochrane Norte",
                     minutosObs: 90,
                     peatonesTotal: 1953,
                     peatonesMin: 21.7,
-                    pausaLabel: "11% se detiene",
-                    pausaSub: "Hasta 19 esperando micro",
+                    box1Val: "11% se detiene",
+                    box1Lbl: "Hasta 19 personas esperando bus",
+                    box2Val: "43% cruza por la calle",
+                    box2Lbl: "Fuera del paso de cebra",
                     cruceInformalPct: 43,
-                    vehMin: 11.1,
-                    data: "Es donde más gente se detiene en Sotomayor (11%). Como la vereda es angosta y paran muchas micros, se acumulan filas de espera afuera de los locales."
+                    data: "Es la esquina donde más gente frena su caminata en Valparaíso: la vereda es angosta y se juntan filas esperando micro justo afuera de los negocios."
                 },
                 4: {
                     btnLabel: "4. Cochrane Sur (Cruce)",
                     spriteText: "4. COCHRANE SUR",
-                    fullName: "ESQUINA 4: COCHRANE SUR (CRUCE)",
+                    fullName: "Esquina 4: Cochrane Sur (Cruce)",
                     shortLabel: "Cochrane Sur",
                     minutosObs: 90,
                     peatonesTotal: 1800,
                     peatonesMin: 20.0,
-                    pausaLabel: "9% se detiene",
-                    pausaSub: "Paradero hacia el puerto",
+                    box1Val: "9% se detiene",
+                    box1Lbl: "En el paradero hacia el puerto",
+                    box2Val: "56% cruza por la calle",
+                    box2Lbl: "Más de la mitad sin paso de cebra",
                     cruceInformalPct: 56,
-                    vehMin: 9.5,
-                    data: "Aquí más de la mitad de las personas (56%) cruza la calle por fuera del paso de cebra para ahorrar tiempo o alcanzar la micro, pasando entre medio de los autos."
+                    data: "Aquí más de la mitad de las personas atraviesa a mitad de calle entre los autos para alcanzar la micro o ahorrar tiempo."
                 },
                 5: {
                     btnLabel: "5. Calle Prat (Bancos)",
                     spriteText: "5. CALLE PRAT",
-                    fullName: "ESQUINA 5: CALLE PRAT (BANCOS)",
+                    fullName: "Esquina 5: Calle Prat (Bancos)",
                     shortLabel: "Calle Prat",
                     minutosObs: 80,
                     peatonesTotal: 1872,
                     peatonesMin: 23.4,
-                    pausaLabel: "5% se detiene",
-                    pausaSub: "Paso rápido de oficinas",
+                    box1Val: "Solo 5% se detiene",
+                    box1Lbl: "Casi todos pasan rápido",
+                    box2Val: "44% cruza por la calle",
+                    box2Lbl: "Fuera del paso de cebra",
                     cruceInformalPct: 44,
-                    vehMin: 10.1,
-                    data: "Sector de bancos y oficinas. Es donde menos gente se queda detenida en Valparaíso (solo 5%): casi todos caminan rápido rumbo al trabajo o a hacer trámites."
+                    data: "Zona de bancos y trámites. Casi nadie se queda parado: la gente camina directo y apurada hacia los paraderos o el Metro."
                 },
                 6: {
                     btnLabel: "6. Edificio Armada",
                     spriteText: "6. EDIFICIO ARMADA",
-                    fullName: "ESQUINA 6: EDIFICIO DE LA ARMADA",
+                    fullName: "Esquina 6: Edificio de la Armada",
                     shortLabel: "Edificio Armada",
                     minutosObs: 90,
                     peatonesTotal: 1674,
                     peatonesMin: 18.6,
-                    pausaLabel: "5% se detiene",
-                    pausaSub: "Sombra y borde Barrio Puerto",
+                    box1Val: "Solo 5% se detiene",
+                    box1Lbl: "Pausa breve en zonas de sombra",
+                    box2Val: "49% cruza en diagonal",
+                    box2Lbl: "Atraviesa directo la explanada",
                     cruceInformalPct: 49,
-                    vehMin: 8.4,
-                    data: "Acceso desde el Barrio Puerto frente al edificio de la Armada. Es una explanada abierta al sol donde casi la mitad de la gente (49%) corta camino en diagonal."
+                    data: "Entrada desde el Barrio Puerto frente a la Armada. Como la explanada es muy abierta, casi la mitad corta camino en diagonal hacia el centro."
                 }
             },
             scenarios: {
                 intermodal: {
-                    btnLabel: "Transbordo: Micro ↔ Metro",
+                    btnLabel: "De la Micro al Metro",
                     corners: [1, 2],
                     x: 260, z: 0,
-                    badge: "TRAYECTO FRECUENTE • VALPARAÍSO",
-                    name: "TRANSBORDO: MICRO ↔ METRO PUERTO",
+                    badge: "RECORRIDO MÁS COMÚN",
+                    name: "Cambio entre Micro y Metro Puerto",
                     peatonesCombinados: "5.000 personas",
-                    flujoCombinado: "53 personas/min",
-                    data: "Es el trayecto más transitado de Plaza Sotomayor (2.650 personas en Calle Blanco + 2.350 en Metro Puerto). Muestra el paso continuo de quienes cambian entre micro y tren.",
+                    flujoCombinado: "53 por minuto",
+                    data: "Une Calle Blanco con la salida del Metro Puerto. Las ondas van juntas, ordenadas y a baja altura porque es un tramo corto y muy transitado por quienes hacen combinación.",
                     color: '#0f7d94'
                 },
                 laboral: {
-                    btnLabel: "Camino Rápido: Bancos ↔ Paraderos",
+                    btnLabel: "Paso Rápido por Bancos",
                     corners: [4, 5],
                     x: -130, z: 150,
-                    badge: "TRAYECTO FRECUENTE • VALPARAÍSO",
-                    name: "CAMINO RÁPIDO: BANCOS ↔ PARADEROS",
+                    badge: "RECORRIDO RÁPIDO",
+                    name: "Caminata Apurada: Bancos a Paraderos",
                     peatonesCombinados: "3.672 personas",
-                    flujoCombinado: "43 personas/min",
-                    data: "Conecta la zona de bancos de Calle Prat con los paraderos de Cochrane Sur. Es un flujo apurado donde más de la mitad cruza fuera del paso de cebra esquivando autos.",
+                    flujoCombinado: "43 por minuto",
+                    data: "Conecta los bancos de Calle Prat con los paraderos de Cochrane Sur. Las ondas avanzan más rápido y dan pequeños saltos al medio porque la gente esquiva autos al cruzar.",
                     color: '#248737'
                 },
                 paseo: {
-                    btnLabel: "Paseo: Comercio ↔ Monumento",
+                    btnLabel: "Paseo hacia el Monumento",
                     corners: [3, 6],
                     x: -130, z: -150,
-                    badge: "TRAYECTO FRECUENTE • VALPARAÍSO",
-                    name: "PASEO: COMERCIO ↔ MONUMENTO",
+                    badge: "RECORRIDO DE PASEO",
+                    name: "Paseo entre Locales y el Monumento",
                     peatonesCombinados: "3.627 personas",
-                    flujoCombinado: "40 personas/min",
-                    data: "Une la vereda comercial con sombra de Cochrane Norte con la gran explanada abierta al sol frente al Edificio de la Armada y el Monumento.",
+                    flujoCombinado: "40 por minuto",
+                    data: "Va desde los locales de Cochrane Norte hasta la explanada del Monumento y la Armada. Aquí las ondas son más altas, anchas y lentas porque la gente pasea o mira alrededor.",
                     color: '#b81d43'
                 }
             },
             frictions: {
                 vehiculos: {
-                    btnLabel: "Paso de Autos y Micros",
+                    btnLabel: "Tráfico de Autos y Buses",
                     x: -260, z: 0, r: 165,
-                    badge: "OBSTÁCULO • VALPARAÍSO",
-                    name: "PASO DE AUTOS Y MICROS",
-                    statsTag: "Principal molestia al caminar (26%)",
+                    badge: "DIFICULTAD ROJA • TRÁFICO",
+                    name: "Tráfico de Autos, Colectivos y Micros",
+                    statsTag: "Qué significa esta forma",
                     metricsHtml: `
                         <div class="tt-metric-box">
-                            <span class="tt-metric-val" style="color:#e02424">16 autos/min</span>
-                            <span class="tt-metric-lbl">Pasan en Calle Blanco</span>
+                            <span class="tt-metric-val" style="color:#e02424">16 autos por min</span>
+                            <span class="tt-metric-lbl">Pasan seguido en las esquinas</span>
                         </div>
                         <div class="tt-metric-box">
-                            <span class="tt-metric-val">26% encuestados</span>
-                            <span class="tt-metric-lbl">Lo señala como riesgo</span>
+                            <span class="tt-metric-val">1 de cada 4 personas</span>
+                            <span class="tt-metric-lbl">Lo señala como el mayor peligro</span>
                         </div>
                     `,
-                    data: "Las ondas dan saltos bruscos hacia arriba para mostrar el momento en que las personas deben frenar o correr para esquivar autos, taxis y micros.",
+                    data: "¿Por qué cambia la onda? En la zona roja las ondas suben en pulsos suaves para representar los frenazos y el apuro al esquivar vehículos.",
                     hex: '#ff4444'
                 },
                 personas: {
-                    btnLabel: "Veredas Llenas de Gente",
+                    btnLabel: "Aglomeración de Personas",
                     x: 130, z: -150, r: 145,
-                    badge: "OBSTÁCULO • VALPARAÍSO",
-                    name: "VEREDAS LLENAS DE GENTE",
-                    statsTag: "Tapones en paraderos y salidas",
+                    badge: "DIFICULTAD AMARILLA • GENTE",
+                    name: "Veredas Angostas y Llenas de Gente",
+                    statsTag: "Qué significa esta forma",
                     metricsHtml: `
                         <div class="tt-metric-box">
                             <span class="tt-metric-val" style="color:#d98200">Hasta 19 personas</span>
-                            <span class="tt-metric-lbl">Esperando micro juntas</span>
+                            <span class="tt-metric-lbl">Esperando micro en la misma esquina</span>
                         </div>
                         <div class="tt-metric-box">
-                            <span class="tt-metric-val">11% se detiene</span>
-                            <span class="tt-metric-lbl">En vereda de Cochrane</span>
+                            <span class="tt-metric-val">11% se frena</span>
+                            <span class="tt-metric-lbl">En la vereda de calle Cochrane</span>
                         </div>
                     `,
-                    data: "Las ondas se enrollan cerca del suelo mostrando dónde la vereda es angosta y quienes salen del Metro Puerto chocan con la fila del paradero.",
+                    data: "¿Por qué cambia la onda? En el círculo amarillo las ondas bajan suavemente hacia el suelo y ondulan lento, mostrando dónde el gentío frena el paso.",
                     hex: '#ffaa00'
                 },
                 desorientacion: {
-                    btnLabel: "Cruces sin Señalización",
+                    btnLabel: "Falta de Señalización",
                     x: -30, z: 50, r: 155,
-                    badge: "OBSTÁCULO • VALPARAÍSO",
-                    name: "CRUCES SIN SEÑALIZACIÓN",
-                    statsTag: "Falta de pasos claros en el centro",
+                    badge: "DIFICULTAD MORADA • CRUCES",
+                    name: "Cruces Poco Claros y Desorientación",
+                    statsTag: "Qué significa esta forma",
                     metricsHtml: `
                         <div class="tt-metric-box">
-                            <span class="tt-metric-val" style="color:#8e44ad">56% de la gente</span>
-                            <span class="tt-metric-lbl">Cruza sin paso de cebra</span>
+                            <span class="tt-metric-val" style="color:#8e44ad">Hasta un 56%</span>
+                            <span class="tt-metric-lbl">Cruza por fuera del paso de cebra</span>
                         </div>
                         <div class="tt-metric-box">
-                            <span class="tt-metric-val">17% encuestados</span>
-                            <span class="tt-metric-lbl">Se desorienta al cruzar</span>
+                            <span class="tt-metric-val">17% de encuestados</span>
+                            <span class="tt-metric-lbl">Dice que faltan señales claras</span>
                         </div>
                     `,
-                    data: "Las ondas pierden su dirección recta y zigzaguean porque en el centro faltan señales claras, haciendo que la gente cruce por cualquier parte.",
+                    data: "¿Por qué cambia la onda? En el círculo morado las ondas se curvan suavemente hacia los lados, mostrando cómo la gente rodea o cruza fuera de eje.",
                     hex: '#9b59b6'
                 }
             }
         },
 
         baires: {
-            subtitle: "Buenos Aires Arriba • Valparaíso Abajo",
-            leyendaTitle: "BUENOS AIRES ARRIBA · VALPARAÍSO ABAJO",
-            leyendaDesc: "3.639 personas arriba (Plaza de Mayo) • 12.299 reflejadas abajo (Valparaíso).\nPulsa Valparaíso ↻ para volver a invertir o Fusión ⊕ para unir ambos.",
-            cornersTitle: "Esquinas de Plaza de Mayo",
-            scenariosTitle: "Trayectos más Frecuentes",
-            frictionsTitle: "Obstáculos en el Camino",
-            mapTitle: "PLAZA DE MAYO (BUENOS AIRES, ARGENTINA)",
-            mapRoute: "3.639 personas observadas • 239 min",
+            subtitle: "Plaza de Mayo • Buenos Aires",
+            leyendaTitle: "PLAZA DE MAYO · BUENOS AIRES",
+            leyendaDesc: "3.639 personas contadas • Pasa el cursor sobre las ondas.",
+            cornersTitle: "Las 6 Esquinas",
+            scenariosTitle: "Recorridos más Comunes",
+            frictionsTitle: "Dificultades al Caminar",
+            mapTitle: "Mapa de Plaza de Mayo (Buenos Aires)",
+            mapRoute: "Observación del 19 al 21 de nov",
             mapMetricLeftVal: "3.639 personas",
-            mapMetricLeftLbl: "Contadas entre 19 y 21 nov",
-            mapMetricRightVal: "Máximo 24%",
-            mapMetricRightLbl: "Cruza fuera de senda",
-            mapDesc: "Reproduce el trazado real de Plaza de Mayo: el tridente poniente de Av. de Mayo con Diagonal Norte y Diagonal Sur, el Cabildo, la Catedral, el Banco Nación, la Pirámide con sus senderos radiales y la Casa Rosada.",
+            mapMetricLeftLbl: "Contadas en las 6 esquinas",
+            mapMetricRightVal: "85% cómodo",
+            mapMetricRightLbl: "Se siente seguro al caminarla",
+            mapDesc: "Muestra la explanada real de Plaza de Mayo: la Pirámide al centro con sus caminos en estrella, Casa Rosada a la derecha, el Cabildo y Av. de Mayo a la izquierda, más Diagonal Norte y Sur.",
             corners: {
                 1: {
                     btnLabel: "1. Calle Balcarce (Casa Rosada)",
                     spriteText: "1. CALLE BALCARCE",
-                    fullName: "ESQUINA 1: H. YRIGOYEN Y BALCARCE (CASA ROSADA)",
+                    fullName: "Esquina 1: Calle Balcarce (Casa Rosada)",
                     shortLabel: "Calle Balcarce",
                     minutosObs: 40,
                     peatonesTotal: 625,
                     peatonesMin: 15.6,
-                    pausaLabel: "8% se detiene",
-                    pausaSub: "Frente a Casa Rosada sur",
+                    box1Val: "8% se detiene",
+                    box1Lbl: "Pausa breve junto al semáforo",
+                    box2Val: "16% cruza por la calle",
+                    box2Lbl: "Es la esquina más ordenada",
                     cruceInformalPct: 16,
-                    vehMin: 6.2,
-                    data: "Segundo punto con más movimiento total en Plaza de Mayo (con picos de 25 personas/min). Une el costado sur de la Casa Rosada con Av. Hipólito Yrigoyen."
+                    data: "Costado sur de la Casa Rosada hacia Av. Hipólito Yrigoyen. Tiene un flujo constante de trabajadores y visitantes, con la menor cantidad de cruces fuera de lugar."
                 },
                 2: {
-                    btnLabel: "2. Banco Nación (Av. Rivadavia)",
+                    btnLabel: "2. Banco Nación (Paraderos)",
                     spriteText: "2. BANCO NACIÓN",
-                    fullName: "ESQUINA 2: AV. RIVADAVIA Y BANCO NACIÓN",
+                    fullName: "Esquina 2: Banco Nación (Av. Rivadavia)",
                     shortLabel: "Banco Nación",
                     minutosObs: 40,
                     peatonesTotal: 598,
                     peatonesMin: 15.0,
-                    pausaLabel: "23% se detiene",
-                    pausaSub: "Semáforos y colectivos",
+                    box1Val: "23% se detiene",
+                    box1Lbl: "Esperando semáforo o colectivo",
+                    box2Val: "17% cruza por la calle",
+                    box2Lbl: "Fuera de la senda peatonal",
                     cruceInformalPct: 17,
-                    vehMin: 8.4,
-                    data: "Esquina activa frente a la gran ochava del Banco Nación y paradas de colectivos en Av. Rivadavia. Casi 1 de cada 4 personas (23%) hace pausa aquí."
+                    data: "Frente al gran edificio del Banco Nación y paradas de buses. Casi 1 de cada 4 personas frena aquí esperando cruzar la ancha avenida Rivadavia."
                 },
                 3: {
-                    btnLabel: "3. Calle Reconquista (Paraderos)",
+                    btnLabel: "3. Calle Reconquista (Oficinas)",
                     spriteText: "3. RECONQUISTA",
-                    fullName: "ESQUINA 3: AV. RIVADAVIA Y RECONQUISTA",
+                    fullName: "Esquina 3: Calle Reconquista y Rivadavia",
                     shortLabel: "Reconquista",
                     minutosObs: 40,
                     peatonesTotal: 1235,
                     peatonesMin: 30.9,
-                    pausaLabel: "13% se detiene",
-                    pausaSub: "Hasta 10 esperando colectivo",
+                    box1Val: "13% se detiene",
+                    box1Lbl: "Hasta 10 personas esperando bus",
+                    box2Val: "20% cruza por la calle",
+                    box2Lbl: "Fuera de la senda peatonal",
                     cruceInformalPct: 20,
-                    vehMin: 13.4,
-                    data: "¡Líder absoluta en flujo por minuto de ambos países (31 personas/min)! Conecta el corazón de oficinas de calle Reconquista con los paraderos de Av. Rivadavia."
+                    data: "¡Es la esquina con más gente por minuto de todo el proyecto (31 personas por minuto)! Por eso ves salir tantas ondas rosadas desde este punto de oficinas y paraderos."
                 },
                 4: {
-                    btnLabel: "4. Calle Defensa (Ministerio)",
+                    btnLabel: "4. Calle Defensa (Sur)",
                     spriteText: "4. CALLE DEFENSA",
-                    fullName: "ESQUINA 4: H. YRIGOYEN Y DEFENSA (SUR)",
+                    fullName: "Esquina 4: Calle Defensa (Borde Sur)",
                     shortLabel: "Calle Defensa",
                     minutosObs: 30,
                     peatonesTotal: 389,
                     peatonesMin: 13.0,
-                    pausaLabel: "Hasta 14 esperan",
-                    pausaSub: "Paraderos de colectivos (pausa s/r)",
+                    box1Val: "Hasta 14 esperando",
+                    box1Lbl: "En las paradas de colectivo",
+                    box2Val: "23% cruza por la calle",
+                    box2Lbl: "Fuera de la senda peatonal",
                     cruceInformalPct: 23,
-                    vehMin: 13.0,
-                    data: "Borde sur frente a AFIP / Ministerio de Economía y salida hacia San Telmo. Registra filas de hasta 14 personas esperando colectivo y 23% de cruce libre."
+                    data: "Conecta la plaza hacia el barrio de San Telmo y los ministerios del sur, juntando bastantes personas en sus paradas de buses."
                 },
                 5: {
-                    btnLabel: "5. Bolívar Sur (Cabildo)",
-                    spriteText: "5. BOLÍVAR SUR",
-                    fullName: "ESQUINA 5: BOLÍVAR SUR Y DIAGONAL SUR (CABILDO)",
+                    btnLabel: "5. Calle Bolívar (Cabildo)",
+                    spriteText: "5. CALLE BOLÍVAR",
+                    fullName: "Esquina 5: Bolívar Sur (Junto al Cabildo)",
                     shortLabel: "Bolívar Sur",
                     minutosObs: 30,
                     peatonesTotal: 505,
                     peatonesMin: 16.8,
-                    pausaLabel: "17 autos/min",
-                    pausaSub: "Mayor flujo vehicular (pausa s/r)",
+                    box1Val: "17 autos por min",
+                    box1Lbl: "Es la esquina con más tráfico",
+                    box2Val: "24% cruza por la calle",
+                    box2Lbl: "Donde más cortan camino en Bs. As.",
                     cruceInformalPct: 24,
-                    vehMin: 16.8,
-                    data: "Encuentro de Bolívar, Hipólito Yrigoyen y Diagonal Sur junto al Cabildo. Registra el mayor tráfico vehicular (17 autos/min) y el máximo cruce libre de Bs. As. (24%)."
+                    data: "Encuentro de calle Bolívar con Diagonal Sur al lado del Cabildo. Concentra la mayor cantidad de vehículos y de personas que cruzan apuradas."
                 },
                 6: {
-                    btnLabel: "6. Catedral y Subte (Bolívar)",
+                    btnLabel: "6. Catedral y Salida Subte",
                     spriteText: "6. CATEDRAL Y SUBTE",
-                    fullName: "ESQUINA 6: CATEDRAL, DIAG. NORTE Y SUBTE",
+                    fullName: "Esquina 6: Catedral y Salida de Subte",
                     shortLabel: "Catedral y Subte",
                     minutosObs: 30,
                     peatonesTotal: 287,
                     peatonesMin: 9.6,
-                    pausaLabel: "26% se detiene",
-                    pausaSub: "Récord de pausa y turismo",
+                    box1Val: "26% se detiene",
+                    box1Lbl: "Récord de pausa por turismo",
+                    box2Val: "18% cruza por la calle",
+                    box2Lbl: "Fuera de la senda peatonal",
                     cruceInformalPct: 18,
-                    vehMin: 9.5,
-                    data: "Remate de Diagonal Norte frente a la Catedral Metropolitana y bocas de Subte D y E. Es donde más gente se detiene (26%) entre turistas, guías y encuentros."
+                    data: "Frente a la Catedral y las salidas del metro subterráneo (Subte). Más de un cuarto de las personas se queda detenida sacando fotos o en grupos con guía."
                 }
             },
             scenarios: {
                 intermodal: {
-                    btnLabel: "Cruce Central: Reconquista ↔ Defensa",
+                    btnLabel: "Cruce de Oficinas y Paraderos",
                     corners: [3, 4],
                     x: 0, z: 0,
-                    badge: "TRAYECTO FRECUENTE • BUENOS AIRES",
-                    name: "CRUCE CENTRAL: RECONQUISTA ↔ DEFENSA",
+                    badge: "RECORRIDO MÁS COMÚN",
+                    name: "Cruce Central: Reconquista a Defensa",
                     peatonesCombinados: "1.624 personas",
-                    flujoCombinado: "44 personas/min",
-                    data: "El eje más transitado de Plaza de Mayo (1.235 en Reconquista + 389 en Defensa). Une el corredor de oficinas del norte con los paraderos de colectivos de ambos lados.",
+                    flujoCombinado: "44 por minuto",
+                    data: "Atraviesa el centro de Plaza de Mayo de norte a sur uniendo las oficinas de Reconquista con los paraderos de ambos lados. Sus ondas son continuas y ordenadas.",
                     color: '#b81d43'
                 },
                 laboral: {
-                    btnLabel: "Diagonal Cívica: Cabildo ↔ B. Nación",
+                    btnLabel: "Del Cabildo al Banco Nación",
                     corners: [2, 5],
                     x: 0, z: 0,
-                    badge: "TRAYECTO FRECUENTE • BUENOS AIRES",
-                    name: "DIAGONAL CÍVICA: CABILDO ↔ BANCO NACIÓN",
+                    badge: "RECORRIDO LARGO",
+                    name: "Cruce en Diagonal: Cabildo a Banco Nación",
                     peatonesCombinados: "1.103 personas",
-                    flujoCombinado: "32 personas/min",
-                    data: "Atraviesa en diagonal toda la plaza pasando junto a la Pirámide desde Bolívar Sur y el Cabildo hasta el Banco Nación.",
+                    flujoCombinado: "32 por minuto",
+                    data: "Cruza toda la plaza de extremo a extremo pasando junto a la Pirámide. Como une dos esquinas lejanas, los arcos de las ondas se elevan alto en el aire.",
                     color: '#1247ad'
                 },
                 paseo: {
-                    btnLabel: "Paseo Histórico: Catedral ↔ Casa Rosada",
+                    btnLabel: "Paseo: Catedral a Casa Rosada",
                     corners: [1, 6],
                     x: 20, z: 0,
-                    badge: "TRAYECTO FRECUENTE • BUENOS AIRES",
-                    name: "PASEO HISTÓRICO: CATEDRAL ↔ CASA ROSADA",
+                    badge: "RECORRIDO TURÍSTICO",
+                    name: "Paseo Histórico: Catedral a Casa Rosada",
                     peatonesCombinados: "912 personas",
-                    flujoCombinado: "25 personas/min",
-                    data: "Recorrido turístico y pausado que cruza la Pirámide y el monumento a Belgrano uniendo la Catedral con la Casa Rosada.",
+                    flujoCombinado: "25 por minuto",
+                    data: "Camino lento y curvo que hacen turistas y paseantes desde la Catedral hasta la Casa Rosada, deteniéndose en el centro a sacar fotos.",
                     color: '#c98600'
                 }
             },
             frictions: {
                 vehiculos: {
-                    btnLabel: "Cruces Anchos y Colectivos",
+                    btnLabel: "Tráfico de Autos y Buses",
                     x: -170, z: 90, r: 175,
-                    badge: "OBSTÁCULO • BUENOS AIRES",
-                    name: "CRUCES ANCHOS Y COLECTIVOS",
-                    statsTag: "28% menciona cruces o autos",
+                    badge: "DIFICULTAD ROJA • TRÁFICO",
+                    name: "Avenidas Anchas con Autos y Colectivos",
+                    statsTag: "Qué significa esta forma",
                     metricsHtml: `
                         <div class="tt-metric-box">
-                            <span class="tt-metric-val" style="color:#e02424">17 autos/min</span>
-                            <span class="tt-metric-lbl">Máximo en Bolívar Sur</span>
+                            <span class="tt-metric-val" style="color:#e02424">17 autos por min</span>
+                            <span class="tt-metric-lbl">En el cruce de calle Bolívar</span>
                         </div>
                         <div class="tt-metric-box">
-                            <span class="tt-metric-val">28% encuestados</span>
-                            <span class="tt-metric-lbl">Cruces largos o tráfico</span>
+                            <span class="tt-metric-val">28% de encuestados</span>
+                            <span class="tt-metric-lbl">Menciona los cruces o el tráfico</span>
                         </div>
                     `,
-                    data: "Las anchas calzadas de Av. Rivadavia, Hipólito Yrigoyen y Bolívar concentran colectivos y taxis constantes, exigiendo apurar el paso antes del cambio de luz.",
+                    data: "¿Por qué cambia la onda? En la zona roja las ondas se elevan en pulsos suaves para mostrar el apuro al cruzar avenidas anchas antes del semáforo.",
                     hex: '#ff4444'
                 },
                 personas: {
-                    btnLabel: "Turistas y Espera de Bus",
+                    btnLabel: "Aglomeración de Personas",
                     x: -80, z: -130, r: 160,
-                    badge: "OBSTÁCULO • BUENOS AIRES",
-                    name: "TURISTAS Y ESPERA DE COLECTIVOS",
-                    statsTag: "Grupos guiados y filas en vereda",
+                    badge: "DIFICULTAD AMARILLA • GENTE",
+                    name: "Grupos de Turistas y Filas de Espera",
+                    statsTag: "Qué significa esta forma",
                     metricsHtml: `
                         <div class="tt-metric-box">
                             <span class="tt-metric-val" style="color:#d98200">26% se detiene</span>
-                            <span class="tt-metric-lbl">Frente a la Catedral</span>
+                            <span class="tt-metric-lbl">Frente a la Catedral y Subte</span>
                         </div>
                         <div class="tt-metric-box">
-                            <span class="tt-metric-val">18% encuestados</span>
-                            <span class="tt-metric-lbl">Menciona gente o grupos</span>
+                            <span class="tt-metric-val">18% de encuestados</span>
+                            <span class="tt-metric-lbl">Menciona grupos en las veredas</span>
                         </div>
                     `,
-                    data: "En Catedral, calle Bolívar y la Pirámide se reúnen grupos grandes de estudiantes y turistas con guías que reducen la velocidad de quienes van al trabajo.",
+                    data: "¿Por qué cambia la onda? En el círculo amarillo las ondas bajan suavemente y ondulan lento, mostrando dónde los grupos de turistas frenan el paso.",
                     hex: '#ffaa00'
                 },
                 desorientacion: {
-                    btnLabel: "Rejas y Veredas Angostas",
+                    btnLabel: "Falta de Espacio y Rejas",
                     x: 195, z: 0, r: 170,
-                    badge: "OBSTÁCULO • BUENOS AIRES",
-                    name: "REJAS Y FALTA DE ESPACIO PEATONAL",
-                    statsTag: "Principal marca en el mapa (31%)",
+                    badge: "DIFICULTAD MORADA • ESPACIO",
+                    name: "Rejas frente a Casa Rosada y Desvíos",
+                    statsTag: "Qué significa esta forma",
                     metricsHtml: `
                         <div class="tt-metric-box">
-                            <span class="tt-metric-val" style="color:#8e44ad">9 de 29 marcas</span>
-                            <span class="tt-metric-lbl">Por falta de espacio</span>
+                            <span class="tt-metric-val" style="color:#8e44ad">1 de cada 3 marcas</span>
+                            <span class="tt-metric-lbl">Señala falta de espacio al caminar</span>
                         </div>
                         <div class="tt-metric-box">
-                            <span class="tt-metric-val">Casa Rosada</span>
-                            <span class="tt-metric-lbl">Vallado y borde Bolívar</span>
+                            <span class="tt-metric-val">Sector Oriente</span>
+                            <span class="tt-metric-lbl">Vallado frente a Casa Rosada</span>
                         </div>
                     `,
-                    data: "El vallado perimetral frente a la Casa Rosada y los tramos angostos de calle Bolívar comprimen el paso peatonal, obligando a rodear las rejas.",
+                    data: "¿Por qué cambia la onda? En el círculo morado las ondas se desvían en una curva suave porque las rejas de seguridad obligan a rodear el sector.",
                     hex: '#9b59b6'
                 }
             }
@@ -522,189 +602,189 @@ document.addEventListener('DOMContentLoaded', () => {
 
         fusion: {
             subtitle: "Suma Chile + Argentina • 15.938 personas",
-            leyendaTitle: "FUSIÓN CHILE + ARGENTINA ⊕",
-            leyendaDesc: "15.938 personas sumadas (778 min • 136 encuestas).\nExplora en el menú los Puntos en Común y las Grandes Diferencias entre ambas plazas.",
-            cornersTitle: "Esquinas Equivalentes (Suma)",
-            scenariosTitle: "Puntos en Común (Similitudes)",
-            frictionsTitle: "Grandes Diferencias (Conclusiones)",
-            mapTitle: "TRAZAS SUPERPUESTAS: SOTOMAYOR + PLAZA DE MAYO",
-            mapRoute: "15.938 personas • 778 min totales",
+            leyendaTitle: "FUSIÓN · CHILE + ARGENTINA",
+            leyendaDesc: "15.938 personas sumadas • Compara ambas plazas en el menú.",
+            cornersTitle: "Esquinas Sumadas",
+            scenariosTitle: "Qué Tienen en Común",
+            frictionsTitle: "Diferencias entre Ciudades",
+            mapTitle: "Mapas Superpuestos: Valparaíso y Buenos Aires",
+            mapRoute: "15.938 personas en 778 min",
             mapMetricLeftVal: "15.938 personas",
-            mapMetricLeftLbl: "12.299 Valpo + 3.639 Bs. As.",
-            mapMetricRightVal: "56% vs. 24%",
-            mapMetricRightLbl: "Cruce libre máx. CL vs. AR",
-            mapDesc: "Superpone la cuadrícula portuaria dividida en dos islas de Plaza Sotomayor (trazo negro/gris) con la gran explanada continua, diagonales y rotonda de Plaza de Mayo (trazo turquesa).",
+            mapMetricLeftLbl: "12.299 en Valpo + 3.639 en Bs. As.",
+            mapMetricRightVal: "136 encuestas",
+            mapMetricRightLbl: "96 en Chile y 40 en Argentina",
+            mapDesc: "Superpone Plaza Sotomayor (líneas oscuras) con Plaza de Mayo (líneas turquesa), permitiendo comparar la escala y los accesos de ambas ciudades.",
             corners: {
                 1: {
-                    btnLabel: "1. Blanco + Balcarce (3.275)",
+                    btnLabel: "1. Blanco + Balcarce",
                     spriteText: "1. BLANCO + BALCARCE",
-                    fullName: "ESQUINA 1: CALLE BLANCO (CL) + BALCARCE (AR)",
+                    fullName: "Esquina 1 Sumada: Blanco y Balcarce",
                     shortLabel: "Blanco + Balcarce",
                     minutosObs: 140,
                     peatonesTotal: 3275,
                     peatonesMin: 23.4,
-                    data: "Conclusión: Ambas esquinas sur-oriente son las más ordenadas para cruzar en su respectiva ciudad (solo 19% y 16% fuera de paso) y mantienen pocas detenciones (7%–8%)."
+                    data: "En ambas ciudades esta esquina sur-oriente es la más ordenada al cruzar: casi todos respetan el semáforo (solo 16% a 19% cruza por fuera)."
                 },
                 2: {
-                    btnLabel: "2. Metro Puerto + B. Nación (2.948)",
+                    btnLabel: "2. Metro Puerto + Banco Nación",
                     spriteText: "2. PUERTO + B. NACIÓN",
-                    fullName: "ESQUINA 2: METRO PUERTO (CL) + BANCO NACIÓN (AR)",
-                    shortLabel: "Puerto + B. Nación",
+                    fullName: "Esquina 2 Sumada: Metro Puerto y Banco Nación",
+                    shortLabel: "Puerto + Banco Nación",
                     minutosObs: 129,
                     peatonesTotal: 2948,
                     peatonesMin: 22.9,
-                    data: "Conclusión: Ambas reciben grandes olas de pasajeros del transporte público, pero en Buenos Aires se detiene más del doble de gente (23% vs. 9%) esperando colectivos y semáforo."
+                    data: "Ambas reciben grandes olas de pasajeros, pero en Buenos Aires se detiene más del doble de gente (23% frente a 9%) esperando buses y semáforos largos."
                 },
                 3: {
-                    btnLabel: "3. Cochrane N. + Reconquista (3.188)",
+                    btnLabel: "3. Cochrane N. + Reconquista",
                     spriteText: "3. COCHRANE + RECONQ.",
-                    fullName: "ESQUINA 3: COCHRANE N. (CL) + RECONQUISTA (AR)",
+                    fullName: "Esquina 3 Sumada: Cochrane N. y Reconquista",
                     shortLabel: "Cochrane + Reconquista",
                     minutosObs: 130,
                     peatonesTotal: 3188,
                     peatonesMin: 24.5,
-                    data: "Hallazgo clave: Pese a tener menos minutos medidos en Bs. As., Reconquista alcanza 31 personas/min, superando en intensidad por minuto a todas las esquinas de Valparaíso."
+                    data: "Gran hallazgo: aunque en Buenos Aires se midió menos tiempo, Reconquista alcanza 31 personas por minuto, superando en ritmo a todas las esquinas de Valparaíso."
                 },
                 4: {
-                    btnLabel: "4. Cochrane S. + Defensa (2.189)",
+                    btnLabel: "4. Cochrane S. + Defensa",
                     spriteText: "4. COCHRANE S. + DEFENSA",
-                    fullName: "ESQUINA 4: COCHRANE SUR (CL) + DEFENSA (AR)",
+                    fullName: "Esquina 4 Sumada: Cochrane Sur y Defensa",
                     shortLabel: "Cochrane S. + Defensa",
                     minutosObs: 120,
                     peatonesTotal: 2189,
                     peatonesMin: 18.2,
-                    data: "Conclusión: Ambas concentran alta espera de buses (13 a 14 personas juntas), pero en Valparaíso la gente arriesga más del doble cruzando a mitad de calle (56% vs. 23%)."
+                    data: "Ambas tienen paraderos llenos (13 a 14 personas esperando), pero en Valparaíso la gente se arriesga el doble cruzando a mitad de calle (56% frente a 23%)."
                 },
                 5: {
-                    btnLabel: "5. Prat + Bolívar Sur (2.377)",
-                    spriteText: "5. PRAT + BOLÍVAR SUR",
-                    fullName: "ESQUINA 5: CALLE PRAT (CL) + BOLÍVAR SUR (AR)",
-                    shortLabel: "Prat + Bolívar Sur",
+                    btnLabel: "5. Calle Prat + Bolívar",
+                    spriteText: "5. PRAT + BOLÍVAR",
+                    fullName: "Esquina 5 Sumada: Calle Prat y Bolívar Sur",
+                    shortLabel: "Prat + Bolívar",
                     minutosObs: 110,
                     peatonesTotal: 2377,
                     peatonesMin: 21.6,
-                    data: "Conclusión: El vértice sur-poniente opera en ambos países como corredor rápido de trámites e instituciones con fuerte roce vehicular y alto cruce fuera de paso."
+                    data: "En ambos países esta esquina concentra paso rápido hacia oficinas y edificios públicos, conviviendo con alto tráfico de autos."
                 },
                 6: {
-                    btnLabel: "6. Armada + Catedral (1.961)",
+                    btnLabel: "6. Armada + Catedral",
                     spriteText: "6. ARMADA + CATEDRAL",
-                    fullName: "ESQUINA 6: EDIFICIO ARMADA (CL) + CATEDRAL (AR)",
+                    fullName: "Esquina 6 Sumada: Armada y Catedral",
                     shortLabel: "Armada + Catedral",
                     minutosObs: 120,
                     peatonesTotal: 1961,
                     peatonesMin: 16.3,
-                    data: "Contraste patrimonial: Frente a la Armada en Valparaíso casi nadie frena (5% pausa, 49% corta en diagonal), mientras en la Catedral de Bs. As. el 26% se detiene."
+                    data: "Frente a dos edificios históricos ocurre lo opuesto: frente a la Armada casi nadie para (5%), mientras frente a la Catedral el 26% se queda detenido."
                 }
             },
             scenarios: {
                 intermodal: {
-                    btnLabel: "Transporte: Metro/Bus + Subte",
+                    btnLabel: "Salidas de Metro y Paraderos",
                     corners: [1, 2, 3],
                     x: 130, z: -50,
-                    badge: "SIMILITUD 1 • CHILE Y ARGENTINA",
-                    name: "DESCARGA DE TRANSPORTE PÚBLICO",
+                    badge: "PUNTO EN COMÚN 1",
+                    name: "El Transporte Público Mueve Ambas Plazas",
                     peatonesCombinados: "9.411 personas",
-                    flujoCombinado: "Pulso dominante en ambas",
-                    subLeftLabel: "🇨🇱 Blanco + Puerto + Cochrane",
-                    subLeftVal: "6.953 pers. (59% llega en bus/tren)",
-                    subRightLabel: "🇦🇷 Balcarce + B. Nación + Reconq.",
-                    subRightVal: "2.458 pers. (hasta 31/min en E3)",
-                    data: "Primera similitud: Tanto en Sotomayor (Metro Puerto y micros) como en Plaza de Mayo (Subte A/D/E y colectivos), las esquinas de transporte marcan el ritmo de toda la plaza.",
+                    flujoCombinado: "Mayor volumen del estudio",
+                    subLeftLabel: "En Valparaíso",
+                    subLeftVal: "6.953 personas (Metro y micros)",
+                    subRightLabel: "En Buenos Aires",
+                    subRightVal: "2.458 personas (Subte y buses)",
+                    data: "En las dos ciudades, las esquinas con estaciones de tren subterráneo y paradas de buses son el motor que lanza más ondas hacia el resto de la plaza.",
                     color: '#0f7d94'
                 },
                 laboral: {
-                    btnLabel: "Paso Rápido: Bancos y Ministerios",
+                    btnLabel: "Caminata Rápida de Trámites",
                     corners: [3, 4, 5],
                     x: -90, z: 60,
-                    badge: "SIMILITUD 2 • CHILE Y ARGENTINA",
-                    name: "CORREDORES RÁPIDOS DE OFICINAS Y TRÁMITES",
+                    badge: "PUNTO EN COMÚN 2",
+                    name: "Paso Directo por Bancos y Oficinas",
                     peatonesCombinados: "7.754 personas",
-                    flujoCombinado: "Marcha directa sin pausa",
-                    subLeftLabel: "🇨🇱 Eje Prat y Cochrane",
-                    subLeftVal: "Solo 5% a 9% se detiene",
-                    subRightLabel: "🇦🇷 Reconquista, Defensa y Bolívar",
-                    subRightVal: "Flujo continuo de oficinas",
-                    data: "Segunda similitud: En los bordes bancarios y ministeriales de ambas ciudades, los peatones caminan solos, rápido y en línea recta, buscando ahorrar cada segundo.",
+                    flujoCombinado: "Casi sin detenciones",
+                    subLeftLabel: "En Valparaíso",
+                    subLeftVal: "Calle Prat y Cochrane (5% a 9% para)",
+                    subRightLabel: "En Buenos Aires",
+                    subRightVal: "Reconquista y Defensa (flujo rápido)",
+                    data: "En los bordes de oficinas y bancos de ambos países la gente camina sola, rápido y buscando la línea más corta para no perder tiempo.",
                     color: '#248737'
                 },
                 paseo: {
-                    btnLabel: "Pausa Central: Monumento y Pirámide",
+                    btnLabel: "Paseo Lento en el Centro",
                     corners: [1, 6],
                     x: 0, z: 0,
-                    badge: "SIMILITUD 3 • CHILE Y ARGENTINA",
-                    name: "EL CENTRO COMO REFUGIO LENTO Y TURÍSTICO",
+                    badge: "PUNTO EN COMÚN 3",
+                    name: "El Monumento Central como Lugar de Pausa",
                     peatonesCombinados: "5.236 personas",
-                    flujoCombinado: "Hasta 26% hace pausa",
-                    subLeftLabel: "🇨🇱 Héroes de Iquique",
-                    subLeftVal: "Fotos, tours y descanso al sol",
-                    subRightLabel: "🇦🇷 Pirámide y Catedral",
-                    subRightVal: "26% se detiene a observar",
-                    data: "Tercera similitud: En ambas plazas el monumento central funciona como una isla tranquila donde turistas y paseantes bajan la velocidad mientras los bordes corren.",
+                    flujoCombinado: "Arcos amplios y lentos",
+                    subLeftLabel: "En Valparaíso",
+                    subLeftVal: "Monumento a los Héroes de Iquique",
+                    subRightLabel: "En Buenos Aires",
+                    subRightVal: "Pirámide de Mayo y Catedral (26% para)",
+                    data: "Mientras por las veredas de afuera todos corren, el centro de ambas plazas funciona como un espacio tranquilo para descansar, mirar o tomar fotos.",
                     color: '#b81d43'
                 }
             },
             frictions: {
                 vehiculos: {
-                    btnLabel: "Cruzar sin Paso: 56% vs. 24%",
+                    btnLabel: "Cruzar fuera del paso (56% vs 24%)",
                     x: 0, z: 115, r: 195,
-                    badge: "CONCLUSIÓN 1 • CRUCE DE CALLES",
-                    name: "CRUZAR FUERA DEL PASO: 56% VALPO VS. 24% BS. AS.",
-                    statsTag: "El doble de cruces informales en Valparaíso",
+                    badge: "DIFERENCIA CLAVE 1 • CRUCES",
+                    name: "En Valparaíso se Cruza el Doble Fuera del Paso",
+                    statsTag: "Comparación de riesgo en calle",
                     metricsHtml: `
                         <div class="tt-metric-box">
-                            <span class="tt-city-tag">🇨🇱 Valparaíso</span>
+                            <span class="tt-city-tag">Valparaíso</span>
                             <span class="tt-metric-val" style="color:#e02424">Hasta 56%</span>
-                            <span class="tt-metric-lbl">Cruza fuera de cebra (Cochrane S.)</span>
+                            <span class="tt-metric-lbl">Cruza por fuera del paso de cebra</span>
                         </div>
                         <div class="tt-metric-box">
-                            <span class="tt-city-tag">🇦🇷 Buenos Aires</span>
+                            <span class="tt-city-tag">Buenos Aires</span>
                             <span class="tt-metric-val" style="color:#0f7d94">Máximo 24%</span>
-                            <span class="tt-metric-lbl">Cruza fuera de senda (Bolívar S.)</span>
+                            <span class="tt-metric-lbl">Cruza fuera de la senda peatonal</span>
                         </div>
                     `,
-                    data: "Gran diferencia: En Plaza Sotomayor la gente cruza más del doble por fuera del paso habilitado que en Plaza de Mayo, empujada por veredas saturadas y giros continuos de buses.",
+                    data: "En Plaza Sotomayor más de la mitad corta camino entre los autos (ondas con pulsos más marcados), mientras en Plaza de Mayo los cruces están mejor contenidos.",
                     hex: '#ff4444'
                 },
                 personas: {
-                    btnLabel: "Dónde se Frena: Paraderos vs. Rejas",
+                    btnLabel: "Dónde se frena la gente",
                     x: 135, z: -45, r: 185,
-                    badge: "CONCLUSIÓN 2 • OBSTÁCULOS FÍSICOS",
-                    name: "QUÉ FRENA EL PASO: PARADEROS VS. VALLAS",
-                    statsTag: "Distinto origen de los tapones peatonales",
+                    badge: "DIFERENCIA CLAVE 2 • TAPONES",
+                    name: "Paraderos Estrechos vs. Rejas y Turistas",
+                    statsTag: "Qué detiene el paso en cada ciudad",
                     metricsHtml: `
                         <div class="tt-metric-box">
-                            <span class="tt-city-tag">🇨🇱 Valparaíso</span>
-                            <span class="tt-metric-val" style="color:#d98200">Paraderos (19 p.)</span>
-                            <span class="tt-metric-lbl">Choque entre Metro y espera</span>
+                            <span class="tt-city-tag">Valparaíso</span>
+                            <span class="tt-metric-val" style="color:#d98200">Paraderos</span>
+                            <span class="tt-metric-lbl">Hasta 19 esperando en vereda angosta</span>
                         </div>
                         <div class="tt-metric-box">
-                            <span class="tt-city-tag">🇦🇷 Buenos Aires</span>
+                            <span class="tt-city-tag">Buenos Aires</span>
                             <span class="tt-metric-val" style="color:#d98200">Rejas y Grupos</span>
-                            <span class="tt-metric-lbl">31% marcas por falta de espacio</span>
+                            <span class="tt-metric-lbl">Vallado de Casa Rosada y tours</span>
                         </div>
                     `,
-                    data: "Mientras en Sotomayor el tapón nace del choque entre pasajeros del Metro y filas de micros en veredas estrechas, en Plaza de Mayo lo provocan el vallado de Casa Rosada y los grupos guiados.",
+                    data: "En Valparaíso los tapones nacen del choque entre el Metro y las filas de micro; en Buenos Aires ocurren frente a las vallas de seguridad y grupos turísticos.",
                     hex: '#ffaa00'
                 },
                 desorientacion: {
-                    btnLabel: "Comodidad: 47% Valpo vs. 85% Bs. As.",
+                    btnLabel: "Comodidad al caminar (47% vs 85%)",
                     x: 0, z: 0, r: 205,
-                    badge: "CONCLUSIÓN 3 • 136 ENCUESTAS",
-                    name: "COMODIDAD Y SEGURIDAD: 47% VS. 85%",
-                    statsTag: "Contraste en la experiencia de caminar",
+                    badge: "DIFERENCIA CLAVE 3 • ENCUESTAS",
+                    name: "Experiencia Mucho Más Cómoda en Plaza de Mayo",
+                    statsTag: "Resultado de 136 personas encuestadas",
                     metricsHtml: `
                         <div class="tt-metric-box">
-                            <span class="tt-city-tag">🇨🇱 Sotomayor (n=96)</span>
+                            <span class="tt-city-tag">Valparaíso (96 encuestas)</span>
                             <span class="tt-metric-val" style="color:#8e44ad">47% cómodo</span>
-                            <span class="tt-metric-lbl">Nota seguridad: 2,99 de 5,0</span>
+                            <span class="tt-metric-lbl">Nota de seguridad: 3,0 de 5</span>
                         </div>
                         <div class="tt-metric-box">
-                            <span class="tt-city-tag">🇦🇷 P. de Mayo (n=40)</span>
+                            <span class="tt-city-tag">Buenos Aires (40 encuestas)</span>
                             <span class="tt-metric-val" style="color:#248737">85% cómodo</span>
-                            <span class="tt-metric-lbl">Nota seguridad: 3,73 de 5,0</span>
+                            <span class="tt-metric-lbl">Nota de seguridad: 3,7 de 5</span>
                         </div>
                     `,
-                    data: "Hallazgo central: Aunque ambas plazas soportan hasta 16–17 autos/min, en Plaza de Mayo la gente camina mucho más cómoda y segura gracias a su gran explanada peatonal continua.",
+                    data: "Pese a que en ambas plazas pasan unos 16 a 17 autos por minuto, la gran explanada continua de Plaza de Mayo hace que caminar se sienta mucho más seguro.",
                     hex: '#9b59b6'
                 }
             }
@@ -726,30 +806,35 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // =========================================================================
-    // RENDERIZADO DE FICHAS FLOTANTES (INDIVIDUAL Y COMPARATIVA EN FUSIÓN)
+    // CUADROS FLOTANTES CLAROS Y AMIGABLES PARA CUALQUIER USUARIO
     // =========================================================================
+    function maybeTriggerFirstHoverGuide() {
+        if (!hasShownFirstHoverGuide && !isIntroPlaying && controls.enabled) {
+            hasShownFirstHoverGuide = true;
+            openWaveGuide();
+        }
+    }
+
     function renderCornerTooltip(cornerId, mode = 'wave', targetCornerId = null, forcedCity = null) {
         const g = cornerGeometry[cornerId];
         if (!g) return;
         const hex = getCornerActiveHex(cornerId);
+
+        maybeTriggerFirstHoverGuide();
 
         if (territoryMode === 'fusion') {
             const cf = DATASETS.fusion.corners[cornerId];
             const cv = DATASETS.valpo.corners[cornerId];
             const cb = DATASETS.baires.corners[cornerId];
 
-            const originHint = (mode === 'wave' && forcedCity)
-                ? (forcedCity === 'valpo' ? ' • HEBRA CHILE' : ' • HEBRA ARGENTINA')
-                : '';
-
-            ttBadge.innerText = `SUMA CHILE + ARGENTINA • ${g.colorName.toUpperCase()}${originHint}`;
+            ttBadge.innerText = `SUMA DE AMBAS CIUDADES • ${g.colorName.toUpperCase()}`;
             ttBadge.style.background = hex;
             ttBadge.style.color = (!isLightMode && Number(cornerId) === 2) ? '#111' : '#fff';
 
             if (mode === 'wave' && targetCornerId && DATASETS.fusion.corners[targetCornerId] && String(targetCornerId) !== String(cornerId)) {
-                ttRoute.innerText = `De ${cf.shortLabel} a ${DATASETS.fusion.corners[targetCornerId].shortLabel}`;
+                ttRoute.innerText = `Hacia ${DATASETS.fusion.corners[targetCornerId].shortLabel}`;
             } else {
-                ttRoute.innerText = `${cf.minutosObs} min sumados`;
+                ttRoute.innerText = `${cf.minutosObs} min observados`;
             }
 
             ttTitle.innerText = cf.fullName;
@@ -757,22 +842,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="tt-metric-box highlight">
                     <div>
                         <span class="tt-metric-val" style="color:${hex}">${formatNumber(cf.peatonesTotal)} personas</span>
-                        <span class="tt-metric-lbl">Suma total entre ambas plazas (${cf.minutosObs} min)</span>
+                        <span class="tt-metric-lbl">Total sumado en ambas plazas</span>
                     </div>
                     <div style="text-align:right">
-                        <span class="tt-metric-val">~${Math.round(cf.peatonesMin)} / min</span>
-                        <span class="tt-metric-lbl">Ritmo conjunto</span>
+                        <span class="tt-metric-val">${Math.round(cf.peatonesMin)} por min</span>
+                        <span class="tt-metric-lbl">Promedio combinado</span>
                     </div>
                 </div>
                 <div class="tt-metric-box">
-                    <span class="tt-city-tag">🇨🇱 ${cv.shortLabel}</span>
-                    <span class="tt-metric-val">${formatNumber(cv.peatonesTotal)} (~${Math.round(cv.peatonesMin)}/m)</span>
-                    <span class="tt-metric-lbl">${cv.pausaLabel} • ${cv.cruceInformalPct}% sin paso</span>
+                    <span class="tt-city-tag">Valparaíso (${cv.shortLabel})</span>
+                    <span class="tt-metric-val">${formatNumber(cv.peatonesTotal)} personas</span>
+                    <span class="tt-metric-lbl">${Math.round(cv.peatonesMin)} por min • ${cv.cruceInformalPct}% cruza libre</span>
                 </div>
                 <div class="tt-metric-box">
-                    <span class="tt-city-tag">🇦🇷 ${cb.shortLabel}</span>
-                    <span class="tt-metric-val">${formatNumber(cb.peatonesTotal)} (~${Math.round(cb.peatonesMin)}/m)</span>
-                    <span class="tt-metric-lbl">${cb.pausaLabel} • ${cb.cruceInformalPct}% sin paso</span>
+                    <span class="tt-city-tag">Bs. As. (${cb.shortLabel})</span>
+                    <span class="tt-metric-val">${formatNumber(cb.peatonesTotal)} personas</span>
+                    <span class="tt-metric-lbl">${Math.round(cb.peatonesMin)} por min • ${cb.cruceInformalPct}% cruza libre</span>
                 </div>
             `;
             ttData.innerText = cf.data;
@@ -783,20 +868,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const cityKey = (forcedCity === 'valpo' || forcedCity === 'baires') ? forcedCity : territoryMode;
         const c = DATASETS[cityKey].corners[cornerId];
-        const isTopCity = (cityKey === territoryMode);
-        const posLabel = isTopCity ? 'ARRIBA' : 'REFLEJO INFERIOR';
         const cityName = cityKey === 'valpo' ? 'VALPARAÍSO' : 'BUENOS AIRES';
+        const isMirrorWave = (showOppositeSide && cityKey !== territoryMode);
 
         ttBadge.innerText = mode === 'wave'
-            ? `${cityName} (${posLabel}) • ${g.colorName.toUpperCase()}`
-            : `${cityName} • ESQUINA ${cornerId}`;
+            ? `${isMirrorWave ? cityName + ' (ABAJO)' : 'ONDA ' + g.colorName.toUpperCase()}`
+            : `ESQUINA ${cornerId} • ${g.colorName.toUpperCase()}`;
         ttBadge.style.background = hex;
         ttBadge.style.color = (!isLightMode && Number(cornerId) === 2) ? '#111' : '#fff';
 
         if (mode === 'wave' && targetCornerId && DATASETS[cityKey].corners[targetCornerId] && String(targetCornerId) !== String(cornerId)) {
-            ttRoute.innerText = `De ${c.shortLabel} a ${DATASETS[cityKey].corners[targetCornerId].shortLabel}`;
+            ttRoute.innerText = `Camino hacia ${DATASETS[cityKey].corners[targetCornerId].shortLabel}`;
         } else {
-            ttRoute.innerText = `Observado ${c.minutosObs} min`;
+            ttRoute.innerText = `Conteo de ${c.minutosObs} minutos`;
         }
 
         ttTitle.innerText = c.fullName;
@@ -804,20 +888,20 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="tt-metric-box highlight">
                 <div>
                     <span class="tt-metric-val" style="color:${hex}">${formatNumber(c.peatonesTotal)} personas</span>
-                    <span class="tt-metric-lbl">Pasaron por esta esquina (${c.minutosObs} min)</span>
+                    <span class="tt-metric-lbl">Pasaron por esta esquina</span>
                 </div>
                 <div style="text-align:right">
-                    <span class="tt-metric-val">~${Math.round(c.peatonesMin)} / min</span>
-                    <span class="tt-metric-lbl">Promedio por minuto</span>
+                    <span class="tt-metric-val">${Math.round(c.peatonesMin)} por min</span>
+                    <span class="tt-metric-lbl">Ritmo promedio</span>
                 </div>
             </div>
             <div class="tt-metric-box">
-                <span class="tt-metric-val">${c.pausaLabel}</span>
-                <span class="tt-metric-lbl">${c.pausaSub}</span>
+                <span class="tt-metric-val">${c.box1Val}</span>
+                <span class="tt-metric-lbl">${c.box1Lbl}</span>
             </div>
             <div class="tt-metric-box">
-                <span class="tt-metric-val">${c.cruceInformalPct}% cruza libre</span>
-                <span class="tt-metric-lbl">Por fuera del paso habilitado</span>
+                <span class="tt-metric-val">${c.box2Val}</span>
+                <span class="tt-metric-lbl">${c.box2Lbl}</span>
             </div>
         `;
         ttData.innerText = c.data;
@@ -829,10 +913,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const ds = DATASETS[territoryMode];
         ttBadge.style.color = '#fff';
 
+        maybeTriggerFirstHoverGuide();
+
         if (ud.type === 'scenario') {
             const s = ds.scenarios[ud.id];
             ttBadge.innerText = s.badge;
-            ttBadge.style.background = isLightMode ? '#111115' : 'rgba(255,255,255,0.2)';
+            ttBadge.style.background = s.color || (isLightMode ? '#111115' : 'rgba(255,255,255,0.2)');
             ttRoute.innerText = s.corners.map(cid => ds.corners[cid].shortLabel).join(' ↔ ');
             ttTitle.innerText = s.name;
 
@@ -841,20 +927,20 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="tt-metric-box highlight">
                         <div>
                             <span class="tt-metric-val">${s.peatonesCombinados}</span>
-                            <span class="tt-metric-lbl">Suma en las esquinas conectadas</span>
+                            <span class="tt-metric-lbl">Personas sumadas en estos accesos</span>
                         </div>
                         <div style="text-align:right">
-                            <span class="tt-metric-val" style="font-size:0.95em">${s.flujoCombinado}</span>
-                            <span class="tt-metric-lbl">Patrón compartido</span>
+                            <span class="tt-metric-val" style="font-size:0.92em">${s.flujoCombinado}</span>
+                            <span class="tt-metric-lbl">Comportamiento</span>
                         </div>
                     </div>
                     <div class="tt-metric-box">
                         <span class="tt-city-tag">${s.subLeftLabel}</span>
-                        <span class="tt-metric-val" style="font-size:0.9em">${s.subLeftVal}</span>
+                        <span class="tt-metric-val" style="font-size:0.88em">${s.subLeftVal}</span>
                     </div>
                     <div class="tt-metric-box">
                         <span class="tt-city-tag">${s.subRightLabel}</span>
-                        <span class="tt-metric-val" style="font-size:0.9em">${s.subRightVal}</span>
+                        <span class="tt-metric-val" style="font-size:0.88em">${s.subRightVal}</span>
                     </div>
                 `;
             } else {
@@ -864,20 +950,20 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="tt-metric-box highlight">
                         <div>
                             <span class="tt-metric-val">${s.peatonesCombinados}</span>
-                            <span class="tt-metric-lbl">Total sumado entre ambas esquinas</span>
+                            <span class="tt-metric-lbl">Suma entre ambas esquinas</span>
                         </div>
                         <div style="text-align:right">
                             <span class="tt-metric-val">${s.flujoCombinado}</span>
-                            <span class="tt-metric-lbl">Movimiento conjunto</span>
+                            <span class="tt-metric-lbl">Flujo combinado</span>
                         </div>
                     </div>
                     <div class="tt-metric-box">
                         <span class="tt-metric-val">${formatNumber(c1.peatonesTotal)} personas</span>
-                        <span class="tt-metric-lbl">En ${c1.shortLabel}</span>
+                        <span class="tt-metric-lbl">Por ${c1.shortLabel}</span>
                     </div>
                     <div class="tt-metric-box">
                         <span class="tt-metric-val">${formatNumber(c2.peatonesTotal)} personas</span>
-                        <span class="tt-metric-lbl">En ${c2.shortLabel}</span>
+                        <span class="tt-metric-lbl">Por ${c2.shortLabel}</span>
                     </div>
                 `;
             }
@@ -893,7 +979,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ttData.innerText = f.data;
             tooltip.style.borderLeftColor = f.hex || '#ff4444';
         } else if (ud.type === 'map') {
-            ttBadge.innerText = 'PLANO URBANO';
+            ttBadge.innerText = 'MAPA Y CALLES';
             ttBadge.style.background = isLightMode ? '#111115' : 'rgba(255,255,255,0.2)';
             ttRoute.innerText = ds.mapRoute;
             ttTitle.innerText = ds.mapTitle;
@@ -922,23 +1008,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
         baseLines.forEach(line => {
             const isBaires = line.userData.city === 'baires';
-            let defaultOp = isLightMode ? 0.42 : 0.16;
+            let defaultOp = isLightMode ? 0.42 : 0.17;
 
             if (territoryMode === 'fusion' && fusionSplitVisual) {
                 defaultOp = isBaires
                     ? (isLightMode ? 0.16 : 0.08)
                     : (isLightMode ? 0.56 : 0.26);
             } else if (territoryMode !== 'fusion' && line.userData.city !== territoryMode) {
-                // El lado que está abajo en espejo se mantiene claramente visible pero un punto más suave que el superior
                 defaultOp = isLightMode ? 0.28 : 0.12;
             }
 
             let targetOp = defaultOp;
             if (cornerId) {
                 if (line === specificBaseLine) {
-                    targetOp = isLightMode ? 1.0 : 0.9;
+                    targetOp = isLightMode ? 1.0 : 0.92;
                 } else if (String(line.userData.cornerId) === String(cornerId)) {
-                    targetOp = isLightMode ? 0.74 : 0.46;
+                    targetOp = isLightMode ? 0.75 : 0.48;
                 } else {
                     targetOp = isLightMode ? 0.06 : 0.03;
                 }
@@ -986,7 +1071,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return canvas;
     }
 
-    // --- MARCO HORIZONTAL DEL ESPEJO (Y = 0) ---
+    // --- MARCO HORIZONTAL DEL ESPEJO (SOLO CUANDO SE VEN AMBAS CIUDADES EN ESPEJO) ---
     const seamPoints = [
         new THREE.Vector3(-310, 0, -195),
         new THREE.Vector3(310, 0, -195),
@@ -1004,7 +1089,7 @@ document.addEventListener('DOMContentLoaded', () => {
     horizonSeamGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-310, 0, 0), new THREE.Vector3(310, 0, 0)]), seamMat));
     horizonSeamGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, -195), new THREE.Vector3(0, 0, 195)]), seamMat));
 
-    // --- NODOS INTERACTIVOS SUPERIORES Y PUNTOS BASE EN CADA CARA ---
+    // --- NODOS DE ESQUINAS Y ZONAS (SIN CÍRCULO NEGRO CENTRAL EN RECORRIDOS) ---
     function createSceneNodes() {
         for (let key in cornerGeometry) {
             const g = cornerGeometry[key];
@@ -1017,15 +1102,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
             const sprite = new THREE.Sprite(spriteMat);
             sprite.scale.set(195, 45, 1);
-            sprite.position.set(g.x, 36, g.z);
-            sprite.userData = { baseY: 36, phase: Number(key) * 1.1 };
+            sprite.position.set(g.x, 38, g.z);
+            sprite.userData = { baseY: 38, phase: Number(key) * 1.1 };
 
             const dotGeo = new THREE.SphereGeometry(6, 20, 20);
             const dotMat = new THREE.MeshBasicMaterial({ color: getCornerActiveColor(key) });
             const dot = new THREE.Mesh(dotGeo, dotMat);
             dot.position.set(g.x, 0, g.z);
 
-            // Pequeños puntos de anclaje en ambas caras para que el hemisferio inferior también ancle sus ondas visualmente
             const vAnchor = new THREE.Mesh(new THREE.SphereGeometry(4.2, 14, 14), dotMat);
             vAnchor.position.set(g.x, 0, g.z);
             valpoBaseDotsGroup.add(vAnchor);
@@ -1045,7 +1129,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             const ring = new THREE.Mesh(ringGeo, ringMat);
             ring.rotation.x = Math.PI / 2;
-            ring.position.set(g.x, 0.5, g.z);
+            ring.position.set(g.x, 0.7, g.z);
             ring.userData = { phase: Number(key) * 0.9, baseOpacity: 0.65 };
             effectsGroup.add(ring);
 
@@ -1094,30 +1178,23 @@ document.addEventListener('DOMContentLoaded', () => {
             const fRing = new THREE.Mesh(fRingGeo, fRingMat);
             fRing.rotation.x = Math.PI / 2;
             fRing.scale.set(fInit.r, fInit.r, 1);
-            fRing.position.set(fInit.x, 0.9, fInit.z);
+            fRing.position.set(fInit.x, 1.1, fInit.z);
             fRing.visible = false;
             effectsGroup.add(fRing);
             frictionRings[fKey] = fRing;
         });
 
+        // Hitboxes invisibles suaves para los recorridos (SIN círculo sólido en el medio)
         ['intermodal', 'laboral', 'paseo'].forEach(sKey => {
             const sInit = DATASETS.valpo.scenarios[sKey];
-
-            const dotGeo = new THREE.SphereGeometry(9.5, 20, 20);
-            const dotMat = new THREE.MeshBasicMaterial({ color: 0x111115 });
-            const dot = new THREE.Mesh(dotGeo, dotMat);
-            dot.position.set(sInit.x, 22, sInit.z);
-            dot.visible = false;
-
-            const hitGeo = new THREE.SphereGeometry(135, 16, 16);
+            const hitGeo = new THREE.SphereGeometry(95, 12, 12);
             const hitMat = new THREE.MeshBasicMaterial({ visible: false });
             const hitbox = new THREE.Mesh(hitGeo, hitMat);
-            hitbox.position.set(sInit.x, 22, sInit.z);
-            hitbox.userData = { type: 'scenario', id: sKey, dotMesh: dot };
-
-            labelsGroup.add(dot, hitbox);
+            hitbox.position.set(sInit.x, 28, sInit.z);
+            hitbox.userData = { type: 'scenario', id: sKey };
+            labelsGroup.add(hitbox);
             hitboxes.push(hitbox);
-            scenarioObjects[sKey] = { dot, hitbox };
+            scenarioHitboxes[sKey] = hitbox;
         });
     }
 
@@ -1146,11 +1223,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // --- GENERADOR DE ONDAS EN CADA CARA (SIEMPRE Y > 0 EN SU ESPACIO LOCAL) ---
+    // --- GENERADOR DE ONDAS POR CIUDAD ---
     function populateCityThreads(cityKey, targetGroup, activeIds, densityScale = 1.0) {
         const isBaires = cityKey === 'baires';
         const blendMode = isLightMode ? THREE.NormalBlending : THREE.AdditiveBlending;
-        const baseOpacity = isLightMode ? 0.42 : 0.16;
+        const baseOpacity = isLightMode ? 0.42 : 0.17;
 
         const fullCityFlow = isBaires ? 100.9 : 136.6;
         const baseCityMaxThreads = isBaires ? 210 : 275;
@@ -1165,6 +1242,13 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (activeIds.length < 6) {
             const sumFlow = activeIds.reduce((acc, id) => acc + DATASETS[cityKey].corners[id].peatonesMin, 0);
             totalThreads = Math.max(36, Math.round((sumFlow / fullCityFlow) * baseCityMaxThreads * densityScale));
+        }
+
+        // Menor densidad al activar dificultades para que las modulaciones sean sutiles, limpias y legibles
+        const activeFrictionCount = (frictions.vehiculos ? 1 : 0) + (frictions.personas ? 1 : 0) + (frictions.desorientacion ? 1 : 0);
+        if (activeFrictionCount > 0) {
+            const frictionDensityFactor = activeFrictionCount === 1 ? 0.65 : 0.55;
+            totalThreads = Math.max(28, Math.round(totalThreads * frictionDensityFactor));
         }
 
         const activeFrictionDefs = territoryMode === 'fusion'
@@ -1230,10 +1314,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     const fz = activeFrictionDefs.vehiculos;
                     const distV = Math.hypot(px - fz.x, pz - fz.z);
                     if (distV < fz.r) {
-                        const influence = 1 - (distV / fz.r);
-                        const mult = (territoryMode === 'fusion' && isBaires) ? 0.55 : 1.0;
-                        px += Math.sin(j * 4) * 58 * influence * mult;
-                        py += Math.abs(Math.sin(j * 5)) * 125 * influence * mult;
+                        const smoothInf = Math.pow(1 - (distV / fz.r), 1.45) * envelope;
+                        const mult = (territoryMode === 'fusion' && isBaires) ? 0.6 : 1.0;
+                        const pulseCrest = 0.5 + 0.5 * Math.sin(t * Math.PI * 6 + rSeedA * 0.35);
+                        px += Math.sin(t * Math.PI * 3 + rSeedA * 0.3) * 4 * smoothInf * mult;
+                        py += pulseCrest * 28 * smoothInf * mult;
                     }
                 }
 
@@ -1241,10 +1326,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     const fz = activeFrictionDefs.personas;
                     const distP = Math.hypot(px - fz.x, pz - fz.z);
                     if (distP < fz.r) {
-                        const influence = 1 - (distP / fz.r);
-                        px += Math.sin(j * 2) * 50 * influence;
-                        pz += Math.cos(j * 2) * 50 * influence;
-                        py = Math.max(2, py - 16 * influence);
+                        const smoothInf = Math.pow(1 - (distP / fz.r), 1.35) * envelope;
+                        px += Math.sin(t * Math.PI * 4 + rSeedA * 0.4) * 11 * smoothInf;
+                        pz += Math.cos(t * Math.PI * 4 + rSeedB * 0.4) * 11 * smoothInf;
+                        py = Math.max(4, py * (1 - 0.48 * smoothInf));
                     }
                 }
 
@@ -1252,11 +1337,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     const fz = activeFrictionDefs.desorientacion;
                     const distD = Math.hypot(px - fz.x, pz - fz.z);
                     if (distD < fz.r) {
-                        const influence = 1 - (distD / fz.r);
-                        const mult = (territoryMode === 'fusion' && isBaires) ? 0.5 : 1.0;
-                        px += Math.sin(j * 0.8) * 86 * influence * mult;
-                        pz += Math.cos(j * 0.6) * 86 * influence * mult;
-                        py += Math.sin(j * 1.5) * 38 * influence * mult;
+                        const smoothInf = Math.pow(1 - (distD / fz.r), 1.35) * envelope;
+                        const mult = (territoryMode === 'fusion' && isBaires) ? 0.55 : 1.0;
+                        px += Math.sin(t * Math.PI * 2 + rSeedA * 0.35) * 22 * smoothInf * mult;
+                        pz += Math.cos(t * Math.PI * 2 + rSeedB * 0.35) * 22 * smoothInf * mult;
+                        py += Math.sin(t * Math.PI * 2 + rSeedA * 0.35) * 7 * smoothInf * mult;
                     }
                 }
 
@@ -1354,8 +1439,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const densityScale = territoryMode === 'fusion' ? 0.68 : 0.94;
 
-        populateCityThreads('valpo', valpoThreadsGroup, activeIds, densityScale);
-        populateCityThreads('baires', bairesThreadsGroup, activeIds, densityScale);
+        // Cuando se selecciona un Recorrido específico de una sola ciudad, NO se duplica en la otra ciudad
+        if (activeScenario && territoryMode === 'valpo') {
+            populateCityThreads('valpo', valpoThreadsGroup, activeIds, densityScale);
+        } else if (activeScenario && territoryMode === 'baires') {
+            populateCityThreads('baires', bairesThreadsGroup, activeIds, densityScale);
+        } else {
+            populateCityThreads('valpo', valpoThreadsGroup, activeIds, densityScale);
+            populateCityThreads('baires', bairesThreadsGroup, activeIds, densityScale);
+        }
 
         updateHemisphereVisibility();
         setWaveHighlight(null, null);
@@ -1369,7 +1461,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // =========================================================================
-    // PLANIMETRÍA CAD FIEL: PLAZA SOTOMAYOR Y PLAZA DE MAYO (SIN TRIÁNGULOS)
+    // PLANIMETRÍA CAD FIEL: PLAZA SOTOMAYOR Y PLAZA DE MAYO (ENCENDIDA AL INICIO)
     // =========================================================================
     const planeGeo = new THREE.PlaneGeometry(1050, 1050);
     const planeMat = new THREE.MeshBasicMaterial({ color: 0xf4f3ef, side: THREE.DoubleSide, transparent: true, opacity: 0, depthWrite: false });
@@ -1390,12 +1482,11 @@ document.addEventListener('DOMContentLoaded', () => {
     gridLight.visible = true;
     concretoGroup.add(gridLight);
 
-    // Materiales CAD limpios (LineBasicMaterial sobre EdgesGeometry, cero diagonales basura)
-    const cadMatValpo = new THREE.LineBasicMaterial({ color: 0x181a20, transparent: true, opacity: 0 });
-    const cadSubMatValpo = new THREE.LineBasicMaterial({ color: 0x525665, transparent: true, opacity: 0 });
+    const cadMatValpo = new THREE.LineBasicMaterial({ color: 0x181a20, transparent: true, opacity: 0.85 });
+    const cadSubMatValpo = new THREE.LineBasicMaterial({ color: 0x525665, transparent: true, opacity: 0.42 });
 
-    const cadMatBaires = new THREE.LineBasicMaterial({ color: 0x181a20, transparent: true, opacity: 0 });
-    const cadSubMatBaires = new THREE.LineBasicMaterial({ color: 0x525665, transparent: true, opacity: 0 });
+    const cadMatBaires = new THREE.LineBasicMaterial({ color: 0x181a20, transparent: true, opacity: 0.85 });
+    const cadSubMatBaires = new THREE.LineBasicMaterial({ color: 0x525665, transparent: true, opacity: 0.42 });
 
     function addCadBox(parent, w, h, d, x, y, z, mat) {
         const geo = new THREE.BoxGeometry(w, h, d);
@@ -1418,11 +1509,9 @@ document.addEventListener('DOMContentLoaded', () => {
         return seg;
     }
 
-    // Extruye un polígono 2D de planta (puntos [x, z]) hacia arriba +Y con bordes arquitectónicos limpios
     function addCadPolygonExtrusion(parent, ptsXZ, height, mat, yBase = 0) {
         const shape = new THREE.Shape();
         ptsXZ.forEach(([px, pz], idx) => {
-            // Al rotar X = -PI/2, (shapeX, shapeY) mapea a (worldX = shapeX, worldZ = -shapeY)
             if (idx === 0) shape.moveTo(px, -pz);
             else shape.lineTo(px, -pz);
         });
@@ -1452,16 +1541,13 @@ document.addEventListener('DOMContentLoaded', () => {
         for (let i = 0; i < stripes; i++) {
             const offset = ((i / (stripes - 1)) - 0.5) * length;
             if (horizontal) {
-                // Barras paralelas al eje Z para cruzar de Norte a Sur o viceversa
                 addGroundPolyline(parent, [[x + offset, z - width / 2], [x + offset, z + width / 2]], 0.6, mat);
             } else {
-                // Barras paralelas al eje X para cruzar de Poniente a Oriente
                 addGroundPolyline(parent, [[x - width / 2, z + offset], [x + width / 2, z + offset]], 0.6, mat);
             }
         }
     }
 
-    // Rótulos tipográficos planos sobre las calles y edificios del mapa
     function createGroundMapLabel(text, x, z, rotZDeg = 0, widthWorld = 150, fontPx = 28, isLandmark = false) {
         const canvas = document.createElement('canvas');
         canvas.width = 512;
@@ -1472,7 +1558,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const mat = new THREE.MeshBasicMaterial({
             map: tex,
             transparent: true,
-            opacity: 0,
+            opacity: 0.9,
             depthWrite: false,
             side: THREE.DoubleSide
         });
@@ -1506,15 +1592,11 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // -------------------------------------------------------------------------
-    // 1. CONSTRUCCIÓN DE PLAZA SOTOMAYOR (VALPARAÍSO)
-    // -------------------------------------------------------------------------
+    // 1. PLAZA SOTOMAYOR (VALPARAÍSO)
     const sotomayorBlocksGroup = new THREE.Group();
     concretoGroup.add(sotomayorBlocksGroup);
 
     (function buildSotomayorCadMap() {
-        // Dos islas centrales de Plaza Sotomayor divididas por calle Cochrane (x=0)
-        // Isla Poniente (con las 6 jardineras reales grabadas)
         addCadBox(sotomayorBlocksGroup, 200, 5, 210, -130, 0, 0, cadMatValpo);
         [-190, -130, -70].forEach(jx => {
             [-55, 15].forEach(jz => {
@@ -1524,7 +1606,6 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
 
-        // Isla Oriente (Explanada del Monumento a los Héroes de Iquique)
         addCadBox(sotomayorBlocksGroup, 200, 5, 210, 130, 0, 0, cadMatValpo);
         addCadCylinder(sotomayorBlocksGroup, 30, 34, 8, 16, 140, 5, 0, cadMatValpo);
         addCadBox(sotomayorBlocksGroup, 20, 26, 20, 140, 13, 0, cadMatValpo);
@@ -1532,27 +1613,22 @@ document.addEventListener('DOMContentLoaded', () => {
         addGroundPolyline(sotomayorBlocksGroup, [[45, -90], [215, 90]], 5.4, cadSubMatValpo);
         addGroundPolyline(sotomayorBlocksGroup, [[215, -90], [45, 90]], 5.4, cadSubMatValpo);
 
-        // Edificio Comandancia en Jefe de la Armada (fachada patrimonial en U al poniente/norte)
         addCadPolygonExtrusion(sotomayorBlocksGroup, [
             [-415, -200], [-295, -200], [-295, -320], [-415, -320]
         ], 30, cadMatValpo);
         addCadBox(sotomayorBlocksGroup, 110, 28, 210, -355, 0, 0, cadMatValpo);
-        addCadBox(sotomayorBlocksGroup, 40, 42, 46, -308, 0, 0, cadMatValpo); // Torre central Armada
+        addCadBox(sotomayorBlocksGroup, 40, 42, 46, -308, 0, 0, cadMatValpo);
 
-        // Manzanas Norte (Serrano/Prat, Cochrane, Blanco, Aduana/Puerto)
         addCadBox(sotomayorBlocksGroup, 200, 24, 115, -130, 0, -252, cadMatValpo);
         addCadBox(sotomayorBlocksGroup, 200, 24, 115, 130, 0, -252, cadMatValpo);
-        // Estación Puerto EFE y pasarela hacia el borde costero (Nor-Oriente)
         addCadBox(sotomayorBlocksGroup, 135, 20, 115, 365, 0, -252, cadMatValpo);
         addCadBox(sotomayorBlocksGroup, 135, 22, 210, 365, 0, 0, cadMatValpo);
 
-        // Manzanas Sur (Bancos Prat, Consejo de la Cultura / CENTEX, Hotel / BancoEstado)
         addCadBox(sotomayorBlocksGroup, 115, 26, 120, -355, 0, 255, cadMatValpo);
         addCadBox(sotomayorBlocksGroup, 200, 28, 120, -130, 0, 255, cadMatValpo);
         addCadBox(sotomayorBlocksGroup, 200, 26, 120, 130, 0, 255, cadMatValpo);
         addCadBox(sotomayorBlocksGroup, 135, 24, 120, 365, 0, 255, cadMatValpo);
 
-        // Pasos de cebra en Prat, Cochrane y Blanco
         [-260, 0, 260].forEach(cx => {
             addZebraCrosswalk(sotomayorBlocksGroup, cx, -120, 34, 16, true, cadSubMatValpo);
             addZebraCrosswalk(sotomayorBlocksGroup, cx, 120, 34, 16, true, cadSubMatValpo);
@@ -1580,52 +1656,34 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     })();
 
-    // -------------------------------------------------------------------------
-    // 2. CONSTRUCCIÓN FIEL DE PLAZA DE MAYO (BUENOS AIRES)
-    //    Incluye: Perímetro curvo real, Pirámide y senderos radiales, Monumento
-    //    a Belgrano, Casa Rosada, Cabildo con torre, Av. de Mayo, Diagonal Norte,
-    //    Diagonal Sur, Catedral con pórtico, Banco Nación con ochava y cúpula,
-    //    Reconquista, Defensa, Bolívar, Balcarce, Rivadavia e H. Yrigoyen.
-    // -------------------------------------------------------------------------
+    // 2. PLAZA DE MAYO (BUENOS AIRES)
     const plazaMayoBlocksGroup = new THREE.Group();
     concretoGroup.add(plazaMayoBlocksGroup);
 
     (function buildPlazaDeMayoCadMap() {
-        // A. GRAN EXPLANADA DE PLAZA DE MAYO CON CABECERA PONIENTE CURVA REAL
         const plazaPts = [];
-        // Arco poniente frente a Bolívar y Av. de Mayo (de norte a sur)
         for (let i = 0; i <= 14; i++) {
-            const ang = Math.PI * 0.5 + (i / 14) * Math.PI; // 90° a 270°
-            const px = -192 + Math.cos(ang) * 36; // llega hasta -228 en el eje central
-            const pz = -Math.sin(ang) * 114;      // de -114 (Rivadavia) a +114 (H. Yrigoyen)
+            const ang = Math.PI * 0.5 + (i / 14) * Math.PI;
+            const px = -192 + Math.cos(ang) * 36;
+            const pz = -Math.sin(ang) * 114;
             plazaPts.push([px, pz]);
         }
-        // Borde sur (Av. Hipólito Yrigoyen) hasta Balcarce
         plazaPts.push([222, 114]);
-        // Cabecera oriente frente a Casa Rosada (con ligera curva norte hacia Banco Nación)
         plazaPts.push([228, 85]);
         plazaPts.push([228, -85]);
         plazaPts.push([214, -114]);
 
         addCadPolygonExtrusion(plazaMayoBlocksGroup, plazaPts, 4.5, cadMatBaires, 0);
 
-        // B. PIRÁMIDE DE MAYO (ROTONDA CENTRAL-PONIENTE + OBELISCO + 8 SENDEROS RADIALES)
         const pirX = -38, pirZ = 0;
         addCadCylinder(plazaMayoBlocksGroup, 44, 44, 2.5, 28, pirX, 4.5, pirZ, cadMatBaires);
         addCadCylinder(plazaMayoBlocksGroup, 19, 21, 3.5, 20, pirX, 7, pirZ, cadSubMatBaires);
         addCadBox(plazaMayoBlocksGroup, 14, 12, 14, pirX, 10.5, pirZ, cadMatBaires);
         addCadCylinder(plazaMayoBlocksGroup, 1.4, 6.2, 38, 4, pirX, 22.5, pirZ, cadMatBaires, Math.PI / 4);
 
-        // Senderos internos axiales y diagonales reales de Plaza de Mayo
         const radialTargets = [
-            [-224, 0],     // Eje Av. de Mayo
-            [116, 0],      // Eje hacia Belgrano y Casa Rosada
-            [-38, -112],   // Eje transversal norte
-            [-38, 112],    // Eje transversal sur
-            [-198, -92],   // Diagonal hacia Catedral (E6)
-            [-198, 92],    // Diagonal hacia Bolívar Sur / Cabildo (E5)
-            [195, -96],    // Diagonal hacia Banco Nación (E2)
-            [195, 96]      // Diagonal hacia Balcarce Sur (E1)
+            [-224, 0], [116, 0], [-38, -112], [-38, 112],
+            [-198, -92], [-198, 92], [195, -96], [195, 96]
         ];
         radialTargets.forEach(([tx, tz]) => {
             const dx = tx - pirX, dz = tz - pirZ;
@@ -1635,57 +1693,46 @@ document.addEventListener('DOMContentLoaded', () => {
             addGroundPolyline(plazaMayoBlocksGroup, [[sx, sz], [tx, tz]], 5.0, cadSubMatBaires);
         });
 
-        // C. MONUMENTO ECUESTRE A MANUEL BELGRANO + MÁSTIL FRENTE A CASA ROSADA
         const belX = 142, belZ = 0;
         addCadCylinder(plazaMayoBlocksGroup, 23, 25, 2.5, 20, belX, 4.5, belZ, cadMatBaires);
         addCadBox(plazaMayoBlocksGroup, 16, 11, 10, belX, 7, belZ, cadMatBaires);
         addCadBox(plazaMayoBlocksGroup, 9, 8, 4.5, belX, 18, belZ, cadMatBaires);
-        // Mástil monumental
         addCadCylinder(plazaMayoBlocksGroup, 0.6, 1.5, 48, 6, 184, 4.5, 0, cadSubMatBaires);
 
-        // Línea punteada del vallado frente a Casa Rosada
         for (let vz = -102; vz <= 96; vz += 18) {
             addGroundPolyline(plazaMayoBlocksGroup, [[210, vz], [210, vz + 10]], 5.2, cadSubMatBaires);
         }
 
-        // D. CASA ROSADA (ORIENTE, X = +296 a +398: PLANTA EN H CON ARCO CENTRAL Y ALAS)
+        // Casa Rosada
         addCadPolygonExtrusion(plazaMayoBlocksGroup, [
             [296, -114], [342, -114], [342, -96], [396, -96],
             [396, 96],   [342, 96],   [342, 114], [296, 114],
             [296, 32],   [312, 32],   [312, -32], [296, -32]
         ], 32, cadMatBaires);
-        // Pórtico/balcón central sobre el arco de Balcarce
         addCadBox(plazaMayoBlocksGroup, 22, 12, 64, 309, 24, 0, cadMatBaires);
 
-        // E. TRIDENTE PONIENTE: AV. DE MAYO + DIAGONAL NORTE + DIAGONAL SUR + CABILDO
-        // 1. Cabildo de Buenos Aires (entre Av. de Mayo z=+32 e Hipólito Yrigoyen z=+122, cortado atrás por Diag. Sur)
+        // Cabildo y Tridente Poniente (Av. de Mayo, Diagonal Norte y Diagonal Sur)
         addCadPolygonExtrusion(plazaMayoBlocksGroup, [
             [-296, 32], [-296, 122], [-356, 122], [-375, 98], [-375, 32]
         ], 22, cadMatBaires);
-        // Torre histórica del Cabildo con cúpula
         addCadBox(plazaMayoBlocksGroup, 22, 24, 22, -307, 22, 76, cadMatBaires);
         addCadCylinder(plazaMayoBlocksGroup, 2, 11, 12, 8, -307, 46, 76, cadMatBaires);
 
-        // 2. Manzana Triangular Suroeste (al otro lado de Diagonal Sur: Av. Julio A. Roca)
         addCadPolygonExtrusion(plazaMayoBlocksGroup, [
             [-296, 185], [-296, 320], [-455, 320], [-365, 185]
         ], 25, cadMatBaires);
-        // Manzana entre Av. de Mayo y Diagonal Sur al fondo poniente
         addCadPolygonExtrusion(plazaMayoBlocksGroup, [
             [-405, 32], [-465, 32], [-465, 225], [-405, 138]
         ], 26, cadSubMatBaires);
 
-        // 3. Palacio Municipal / Ex Jefatura (entre Av. de Mayo z=-32 y Diagonal Norte: Av. Roque Sáenz Peña!)
         addCadPolygonExtrusion(plazaMayoBlocksGroup, [
             [-296, -32], [-465, -32], [-465, -235], [-332, -126], [-296, -108]
         ], 28, cadMatBaires);
 
-        // 4. Manzana Triangular Noroeste (sobre Diagonal Norte hacia San Martín / Catedral)
         addCadPolygonExtrusion(plazaMayoBlocksGroup, [
             [-296, -182], [-372, -182], [-465, -268], [-465, -325], [-296, -325]
         ], 26, cadMatBaires);
 
-        // Líneas guía de las calzadas de Av. de Mayo, Diagonal Norte y Diagonal Sur
         addGroundPolyline(plazaMayoBlocksGroup, [[-465, -28], [-290, -28]], 0.5, cadSubMatBaires);
         addGroundPolyline(plazaMayoBlocksGroup, [[-465, 28], [-290, 28]], 0.5, cadSubMatBaires);
         addGroundPolyline(plazaMayoBlocksGroup, [[-465, -242], [-292, -118]], 0.5, cadSubMatBaires);
@@ -1693,43 +1740,34 @@ document.addEventListener('DOMContentLoaded', () => {
         addGroundPolyline(plazaMayoBlocksGroup, [[-465, 232], [-292, 124]], 0.5, cadSubMatBaires);
         addGroundPolyline(plazaMayoBlocksGroup, [[-465, 258], [-362, 182]], 0.5, cadSubMatBaires);
 
-        // F. BORDE NORTE SOBRE AV. RIVADAVIA (CATEDRAL, RECONQUISTA Y BANCO NACIÓN)
-        // 1. Catedral Metropolitana (nave + pórtico neoclásico de 12 columnas + cúpula)
+        // Catedral, Reconquista y Banco Nación
         addCadBox(plazaMayoBlocksGroup, 96, 26, 132, -192, 0, -256, cadMatBaires);
-        addCadBox(plazaMayoBlocksGroup, 84, 20, 18, -192, 0, -184, cadMatBaires); // Pórtico frontal
-        // Frontón triangular clásico de la Catedral mirando a Plaza de Mayo
+        addCadBox(plazaMayoBlocksGroup, 84, 20, 18, -192, 0, -184, cadMatBaires);
         addCadPolygonExtrusion(plazaMayoBlocksGroup, [
             [-234, -175], [-150, -175], [-192, -194]
         ], 9, cadMatBaires, 20);
         addCadCylinder(plazaMayoBlocksGroup, 14, 16, 16, 12, -192, 26, -268, cadMatBaires);
 
-        // 2. Manzana comercial/financiera al poniente de Reconquista
         addCadBox(plazaMayoBlocksGroup, 98, 26, 135, -74, 0, -252, cadMatBaires);
 
-        // 3. Banco de la Nación Argentina (manzana monumental entre Reconquista y 25 de Mayo con ochava real y gran cúpula)
         addCadPolygonExtrusion(plazaMayoBlocksGroup, [
             [26, -184], [212, -184], [234, -206], [234, -320], [26, -320]
         ], 32, cadMatBaires);
-        addCadCylinder(plazaMayoBlocksGroup, 32, 36, 22, 20, 130, 32, -250, cadMatBaires); // Gran cúpula Banco Nación
+        addCadCylinder(plazaMayoBlocksGroup, 32, 36, 22, 20, 130, 32, -250, cadMatBaires);
 
-        // Manzana nor-oriente hacia Alem
         addCadBox(plazaMayoBlocksGroup, 105, 24, 135, 345, 0, -252, cadSubMatBaires);
 
-        // G. BORDE SUR SOBRE AV. HIPÓLITO YRIGOYEN (BOLÍVAR, DEFENSA, AFIP Y MIN. ECONOMÍA)
-        // 1. Manzana Bolívar – Defensa (con ochava hacia Bolívar Sur)
+        // Borde Sur: Bolívar, Defensa, AFIP y Ministerio de Economía
         addCadPolygonExtrusion(plazaMayoBlocksGroup, [
             [-218, 184], [-26, 184], [-26, 320], [-236, 320], [-236, 202]
         ], 24, cadMatBaires);
 
-        // 2. Ex Banco Hipotecario / AFIP (ARCA) entre Defensa y Balcarce
         addCadPolygonExtrusion(plazaMayoBlocksGroup, [
             [26, 184], [216, 184], [234, 202], [234, 320], [26, 320]
         ], 30, cadMatBaires);
 
-        // 3. Ministerio de Economía (al sur-oriente de Casa Rosada, cruzando Balcarce)
         addCadBox(plazaMayoBlocksGroup, 108, 32, 135, 348, 0, 252, cadMatBaires);
 
-        // H. PASOS PEATONALES EN LAS 6 ESQUINAS DE PLAZA DE MAYO
         addZebraCrosswalk(plazaMayoBlocksGroup, -260, -118, 32, 16, true, cadSubMatBaires);
         addZebraCrosswalk(plazaMayoBlocksGroup, -260, 118, 32, 16, true, cadSubMatBaires);
         addZebraCrosswalk(plazaMayoBlocksGroup, 0, -150, 34, 18, false, cadSubMatBaires);
@@ -1737,7 +1775,6 @@ document.addEventListener('DOMContentLoaded', () => {
         addZebraCrosswalk(plazaMayoBlocksGroup, 255, -150, 34, 18, false, cadSubMatBaires);
         addZebraCrosswalk(plazaMayoBlocksGroup, 255, 150, 34, 18, false, cadSubMatBaires);
 
-        // I. RÓTULOS DE CALLES E HITOS REALES EN PLANTA
         const baLabels = [
             ["← AV. RIVADAVIA", 55, -150, 0, 195, 25, false],
             ["AV. HIPÓLITO YRIGOYEN →", 55, 150, 0, 235, 24, false],
@@ -1762,32 +1799,32 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     })();
 
-    concretoGroup.visible = false;
-    concretoGroup.position.y = -30;
+    // El mapa arranca ENCENDIDO y en su posición natural
+    concretoGroup.visible = true;
+    concretoGroup.position.y = 0;
 
     function syncMapBlocksForMode() {
-        const mainOp = isLightMode ? 0.88 : 0.82;
-        const subOp = isLightMode ? 0.45 : 0.38;
-        const lblOp = isLightMode ? 0.92 : 0.88;
+        const mainOp = isLightMode ? 0.85 : 0.78;
+        const subOp = isLightMode ? 0.42 : 0.35;
+        const lblOp = isLightMode ? 0.90 : 0.85;
 
         if (territoryMode === 'valpo') {
             sotomayorBlocksGroup.visible = true;
             plazaMayoBlocksGroup.visible = false;
-            cadMatValpo.color.setHex(isLightMode ? 0x16181f : 0x9aa8bc);
-            cadSubMatValpo.color.setHex(isLightMode ? 0x5c6070 : 0x566075);
+            cadMatValpo.color.setHex(isLightMode ? 0x1e212b : 0x9aa8bc);
+            cadSubMatValpo.color.setHex(isLightMode ? 0x666b7c : 0x566075);
             redrawGroundMapLabels(mapLabelPlanesValpo, null);
         } else if (territoryMode === 'baires') {
             sotomayorBlocksGroup.visible = false;
             plazaMayoBlocksGroup.visible = true;
-            cadMatBaires.color.setHex(isLightMode ? 0x16181f : 0x9aa8bc);
-            cadSubMatBaires.color.setHex(isLightMode ? 0x5c6070 : 0x566075);
+            cadMatBaires.color.setHex(isLightMode ? 0x1e212b : 0x9aa8bc);
+            cadSubMatBaires.color.setHex(isLightMode ? 0x666b7c : 0x566075);
             redrawGroundMapLabels(mapLabelPlanesBaires, null);
         } else {
-            // En Fusión se superponen ambos planos con distinción cromática limpia
             sotomayorBlocksGroup.visible = true;
             plazaMayoBlocksGroup.visible = true;
-            cadMatValpo.color.setHex(isLightMode ? 0x22252e : 0x8d99ae);
-            cadSubMatValpo.color.setHex(isLightMode ? 0x707585 : 0x4f586b);
+            cadMatValpo.color.setHex(isLightMode ? 0x252833 : 0x8d99ae);
+            cadSubMatValpo.color.setHex(isLightMode ? 0x727788 : 0x4f586b);
             cadMatBaires.color.setHex(isLightMode ? 0x0f7d94 : 0x3ec6e0);
             cadSubMatBaires.color.setHex(isLightMode ? 0x3b9aae : 0x267e91);
             redrawGroundMapLabels(mapLabelPlanesValpo, null);
@@ -1795,19 +1832,19 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (!isAbstract) {
-            const fMult = territoryMode === 'fusion' ? 0.72 : 1.0;
+            const fMult = territoryMode === 'fusion' ? 0.70 : 1.0;
             cadMatValpo.opacity = mainOp * fMult;
             cadSubMatValpo.opacity = subOp * fMult;
-            cadMatBaires.opacity = mainOp * (territoryMode === 'fusion' ? 0.82 : 1.0);
-            cadSubMatBaires.opacity = subOp * (territoryMode === 'fusion' ? 0.82 : 1.0);
+            cadMatBaires.opacity = mainOp * (territoryMode === 'fusion' ? 0.80 : 1.0);
+            cadSubMatBaires.opacity = subOp * (territoryMode === 'fusion' ? 0.80 : 1.0);
 
-            mapLabelPlanesValpo.forEach(m => { m.material.opacity = territoryMode === 'fusion' ? lblOp * 0.65 : lblOp; });
-            mapLabelPlanesBaires.forEach(m => { m.material.opacity = territoryMode === 'fusion' ? lblOp * 0.85 : lblOp; });
+            mapLabelPlanesValpo.forEach(m => { m.material.opacity = territoryMode === 'fusion' ? lblOp * 0.62 : lblOp; });
+            mapLabelPlanesBaires.forEach(m => { m.material.opacity = territoryMode === 'fusion' ? lblOp * 0.82 : lblOp; });
         }
     }
 
     // =========================================================================
-    // VISIBILIDAD DE AMBOS LADOS Y ACTUALIZACIÓN DINÁMICA DEL MENÚ IZQUIERDO
+    // VISIBILIDAD DE CIUDADES Y ACTUALIZACIÓN DE TEXTOS DEL MENÚ
     // =========================================================================
     const sidebarSubtitle = document.getElementById('sidebar-subtitle');
     const leyendaTitle = document.getElementById('leyenda-title');
@@ -1822,39 +1859,76 @@ document.addEventListener('DOMContentLoaded', () => {
     const themeText = document.getElementById('theme-text');
     const btnConcreto = document.getElementById('btn-concreto');
 
+    function syncFusionLockState() {
+        if (!fusionTerritoryBtn) return;
+        const canFuse = (territoryMode === 'fusion') || (showOppositeSide && !activeScenario);
+        fusionTerritoryBtn.classList.toggle('locked', !canFuse);
+    }
+
     function updateHemisphereVisibility() {
         if (territoryMode === 'valpo') {
-            // Valparaíso está arriba (siempre visible); Buenos Aires está abajo (visible salvo que el usuario lo oculte)
             valpoSideGroup.visible = true;
-            bairesSideGroup.visible = showOppositeSide;
-            horizonSeamGroup.visible = showOppositeSide && isAbstract;
-            if (mirrorText) mirrorText.innerText = showOppositeSide ? 'Lado Inferior (Bs. As.): Visible' : 'Lado Inferior (Bs. As.): Oculto';
-            if (mirrorDot) mirrorDot.classList.toggle('active', showOppositeSide);
+            // Si hay un Recorrido individual activo, NO duplicamos ondas en la ciudad inferior
+            const showMirrorNow = showOppositeSide && !activeScenario;
+            bairesSideGroup.visible = showMirrorNow;
+            horizonSeamGroup.visible = showMirrorNow && isAbstract;
+
+            if (mirrorText) {
+                if (activeScenario) {
+                    mirrorText.innerText = 'Ver ambos recorridos (salir de ruta)';
+                } else {
+                    mirrorText.innerText = showOppositeSide
+                        ? 'Ver ambos recorridos: Sí'
+                        : 'Ver ambos recorridos: No';
+                }
+            }
+            if (mirrorDot) mirrorDot.classList.toggle('active', showMirrorNow);
+
+            if (sidebarSubtitle) {
+                sidebarSubtitle.innerText = showMirrorNow
+                    ? 'Valparaíso Arriba • Bs. As. Abajo'
+                    : 'Plaza Sotomayor • Valparaíso';
+            }
         } else if (territoryMode === 'baires') {
-            // Buenos Aires pasó arriba (siempre visible); Valparaíso pasó abajo (visible salvo que el usuario lo oculte)
             bairesSideGroup.visible = true;
-            valpoSideGroup.visible = showOppositeSide;
-            horizonSeamGroup.visible = showOppositeSide && isAbstract;
-            if (mirrorText) mirrorText.innerText = showOppositeSide ? 'Lado Inferior (Valparaíso): Visible' : 'Lado Inferior (Valparaíso): Oculto';
-            if (mirrorDot) mirrorDot.classList.toggle('active', showOppositeSide);
+            const showMirrorNow = showOppositeSide && !activeScenario;
+            valpoSideGroup.visible = showMirrorNow;
+            horizonSeamGroup.visible = showMirrorNow && isAbstract;
+
+            if (mirrorText) {
+                if (activeScenario) {
+                    mirrorText.innerText = 'Ver ambos recorridos (salir de ruta)';
+                } else {
+                    mirrorText.innerText = showOppositeSide
+                        ? 'Ver ambos recorridos: Sí'
+                        : 'Ver ambos recorridos: No';
+                }
+            }
+            if (mirrorDot) mirrorDot.classList.toggle('active', showMirrorNow);
+
+            if (sidebarSubtitle) {
+                sidebarSubtitle.innerText = showMirrorNow
+                    ? 'Buenos Aires Arriba • Valpo Abajo'
+                    : 'Plaza de Mayo • Buenos Aires';
+            }
         } else {
-            // En Fusión ambos están plegados arriba juntos
             valpoSideGroup.visible = true;
             bairesSideGroup.visible = true;
             horizonSeamGroup.visible = false;
             if (mirrorText) {
                 mirrorText.innerText = fusionSplitVisual
-                    ? 'Aporte por País: Chile Sólido / Bs. As. Pulso'
-                    : 'Ondas Unidas: Mismo Color por Esquina';
+                    ? 'Distinguir Chile y Argentina: Sí'
+                    : 'Distinguir Chile y Argentina: No';
             }
             if (mirrorDot) mirrorDot.classList.toggle('active', fusionSplitVisual);
+            if (sidebarSubtitle) sidebarSubtitle.innerText = DATASETS.fusion.subtitle;
         }
+        syncFusionLockState();
     }
 
     function applyTerritoryUI() {
         const ds = DATASETS[territoryMode];
 
-        if (sidebarSubtitle) sidebarSubtitle.innerText = ds.subtitle;
         if (leyendaTitle) leyendaTitle.innerText = ds.leyendaTitle;
         if (leyendaDesc) leyendaDesc.innerText = ds.leyendaDesc;
         if (titleCorners) titleCorners.innerText = ds.cornersTitle;
@@ -1887,11 +1961,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
-        for (let sKey in scenarioObjects) {
+        for (let sKey in scenarioHitboxes) {
             const sData = ds.scenarios[sKey];
-            const sObj = scenarioObjects[sKey];
-            sObj.dot.position.set(sData.x, 22, sData.z);
-            sObj.hitbox.position.set(sData.x, 22, sData.z);
+            scenarioHitboxes[sKey].position.set(sData.x, 28, sData.z);
         }
 
         if (activeScenario && ds.scenarios[activeScenario]) {
@@ -1922,7 +1994,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const fData = ds.frictions[fKey];
             const fRing = frictionRings[fKey];
             const fHit = frictionHitboxes[fKey];
-            fRing.position.set(fData.x, 0.9, fData.z);
+            fRing.position.set(fData.x, 1.1, fData.z);
             fRing.scale.set(fData.r, fData.r, 1);
             fHit.position.set(fData.x, 80, fData.z);
             fHit.scale.set(fData.r * 0.95, 1, fData.r * 0.95);
@@ -1932,7 +2004,7 @@ document.addEventListener('DOMContentLoaded', () => {
         updateHemisphereVisibility();
     }
 
-    // --- TEMA CLARO / OSCURO ---
+    // --- BOTONES DE MAPA Y DE TEMA CLARO/OSCURO ---
     function updateConcretoButtonStyles() {
         if (!isAbstract) {
             btnConcreto.innerText = "OCULTAR MAPA Y CALLES";
@@ -1943,7 +2015,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 btnConcreto.style.background = "#222";
                 btnConcreto.style.color = "#fff";
-                btnConcreto.style.borderColor = "transparent";
+                btnConcreto.style.borderColor = "rgba(255,255,255,0.28)";
             }
         } else {
             btnConcreto.innerText = "MOSTRAR MAPA Y CALLES";
@@ -1986,10 +2058,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 node.ring.material.needsUpdate = true;
                 node.ring.userData.baseOpacity = isLightMode ? 0.65 : 0.45;
             }
-        }
-
-        for (let sKey in scenarioObjects) {
-            scenarioObjects[sKey].dot.material.color.setHex(isLightMode ? 0x111115 : 0xffffff);
         }
 
         const fColors = {
@@ -2035,17 +2103,22 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // =========================================================================
-    // SECUENCIA CINEMÁTICA INICIAL Y CÁMARA
+    // SECUENCIA CINEMÁTICA INICIAL Y CONTROL DE CÁMARA EN 3D
     // =========================================================================
     function getRestingCameraY() {
-        return territoryMode === 'fusion' ? 460 : 350;
+        return territoryMode === 'fusion' ? 450 : 365;
+    }
+
+    function showPostIntroUI() {
+        if (skipIntroBtn) skipIntroBtn.classList.add('hidden');
+        if (btnOpenGuide) btnOpenGuide.classList.remove('hidden');
     }
 
     function finishIntro(jumpCamera = true) {
         if (!isIntroPlaying) return;
         isIntroPlaying = false;
 
-        if (skipIntroBtn) skipIntroBtn.classList.add('hidden');
+        showPostIntroUI();
         const cinematicText = document.getElementById('cinematic-text');
 
         if (introTimeline) introTimeline.kill();
@@ -2057,7 +2130,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (camIntroTween) camIntroTween.kill();
             if (targetIntroTween) targetIntroTween.kill();
             gsap.to(camera.position, {
-                x: 0, y: getRestingCameraY(), z: 870,
+                x: 0, y: getRestingCameraY(), z: 860,
                 duration: 1.6,
                 ease: "expo.out",
                 onComplete: () => { controls.enabled = true; }
@@ -2093,7 +2166,7 @@ document.addEventListener('DOMContentLoaded', () => {
             introTimeline = gsap.timeline({
                 onComplete: () => {
                     isIntroPlaying = false;
-                    if (skipIntroBtn) skipIntroBtn.classList.add('hidden');
+                    showPostIntroUI();
                 }
             });
 
@@ -2128,13 +2201,13 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
             camIntroTween = gsap.to(camera.position, {
-                x: 0, y: 350, z: 870,
+                x: 0, y: 365, z: 860,
                 duration: 16,
                 ease: "power2.inOut",
                 onComplete: () => {
                     controls.enabled = true;
                     isIntroPlaying = false;
-                    if (skipIntroBtn) skipIntroBtn.classList.add('hidden');
+                    showPostIntroUI();
                 }
             });
             targetIntroTween = gsap.to(controls.target, {
@@ -2143,29 +2216,33 @@ document.addEventListener('DOMContentLoaded', () => {
                 ease: "power2.inOut"
             });
         } else {
-            camera.position.set(0, 350, 870);
+            camera.position.set(0, 365, 860);
             controls.target.set(0, 0, 0);
             controls.enabled = true;
             isIntroPlaying = false;
-            if (skipIntroBtn) skipIntroBtn.classList.add('hidden');
+            showPostIntroUI();
         }
     });
 
-    // --- POSICIONAMIENTO INTELIGENTE DEL TOOLTIP ---
+    // --- POSICIONAMIENTO INTELIGENTE DEL TOOLTIP (SIN TAPAR LA GUÍA SI ESTÁ ABIERTA) ---
     container.addEventListener('mousemove', (event) => {
         mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
         mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
 
-        const ttW = tooltip.offsetWidth || 360;
-        const ttH = tooltip.offsetHeight || 270;
-        const maxLeft = window.innerWidth - ttW - 22;
+        const ttW = tooltip.offsetWidth || 350;
+        const ttH = tooltip.offsetHeight || 260;
+        const guideOpen = waveGuidePopup && waveGuidePopup.classList.contains('visible');
+        const rightMargin = (guideOpen && event.clientY < 370) ? 395 : 22;
+
+        const maxLeft = Math.max(365, window.innerWidth - ttW - rightMargin);
         const maxTop = window.innerHeight - ttH - 22;
         tooltip.style.left = Math.max(12, Math.min(event.clientX + 16, maxLeft)) + 'px';
         tooltip.style.top = Math.max(12, Math.min(event.clientY + 16, maxTop)) + 'px';
     });
 
+    // Los vuelos de cámara funcionan SIEMPRE (con o sin mapa encendido)
     function focusCameraOn(x, z, type = 'normal') {
-        if (typeof gsap === 'undefined' || !isAbstract) return;
+        if (typeof gsap === 'undefined') return;
 
         finishIntro(false);
         gsap.killTweensOf(camera.position);
@@ -2177,16 +2254,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (type === 'scenario') {
             const tlCam = gsap.timeline({ onComplete: () => { controls.enabled = true; } });
-            tlCam.to(camera.position, { x: x, y: 560, z: z + 30, duration: 1.4, ease: "power3.out" })
-                 .to(camera.position, { x: x + 185, y: 165, z: z + 195, duration: 2.3, ease: "power2.inOut", delay: 0.45 });
+            tlCam.to(camera.position, { x: x, y: 580, z: z + 35, duration: 1.4, ease: "power3.out" })
+                 .to(camera.position, { x: x + 190, y: 175, z: z + 205, duration: 2.2, ease: "power2.inOut", delay: 0.4 });
 
             const tlTarget = gsap.timeline();
             tlTarget.to(controls.target, { x: x, y: 0, z: z, duration: 1.4, ease: "power3.out" })
-                    .to(controls.target, { x: x, y: 0, z: z, duration: 2.3, ease: "power2.inOut", delay: 0.45 });
+                    .to(controls.target, { x: x, y: 0, z: z, duration: 2.2, ease: "power2.inOut", delay: 0.4 });
         } else {
             gsap.to(controls.target, { x: x, y: 0, z: z, duration: 1.4, ease: "power3.out" });
             gsap.to(camera.position, {
-                x: x + 205, y: 205, z: z + 205,
+                x: x + 210, y: 215, z: z + 215,
                 duration: 1.4,
                 ease: "power3.out",
                 onComplete: () => { controls.enabled = true; }
@@ -2202,13 +2279,9 @@ document.addEventListener('DOMContentLoaded', () => {
         gsap.killTweensOf(controls.target);
         controls.enabled = false;
 
-        const targetPos = !isAbstract
-            ? { x: 0, y: 980, z: 35 }
-            : { x: 0, y: getRestingCameraY(), z: 870 };
-
         gsap.to(controls.target, { x: 0, y: 0, z: 0, duration: 1.5, ease: "power3.inOut" });
         gsap.to(camera.position, {
-            x: targetPos.x, y: targetPos.y, z: targetPos.z,
+            x: 0, y: getRestingCameraY(), z: 860,
             duration: 1.5,
             ease: "power3.inOut",
             onComplete: () => { controls.enabled = true; }
@@ -2216,8 +2289,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // =========================================================================
-    // GIRO FÍSICO DE 180° (BUENOS AIRES SUBE ARRIBA Y VALPARAÍSO BAJA ABAJO)
-    // Y PLEGADO DE LIBRO EN MODO FUSIÓN
+    // GIRO FÍSICO DE 180° Y MODO FUSIÓN
     // =========================================================================
     function switchTerritoryMode(newMode) {
         if (isIntroPlaying || newMode === territoryMode) return;
@@ -2229,10 +2301,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         applyTerritoryUI();
 
-        // Si entramos o salimos de Fusión regeneramos densidades/deformaciones manteniendo las ondas llenas
         if (prevMode === 'fusion' || newMode === 'fusion' || activeScenario || frictions.vehiculos || frictions.personas || frictions.desorientacion) {
             generateThreads(false);
-            // Para que durante el giro se vea el volumen completo y no recién naciendo desde cero:
             [valpoThreadsGroup, bairesThreadsGroup].forEach(grp => {
                 grp.children.forEach(line => {
                     if (line.userData.type === 'base') {
@@ -2255,28 +2325,21 @@ document.addEventListener('DOMContentLoaded', () => {
             isFlipping = true;
             controls.enabled = false;
             gsap.to(mainGroup.rotation, { y: 0, duration: 1.4, ease: "power3.inOut" });
-
-            // Ocultamos sutilmente las etiquetas flotantes a mitad del giro de 180° y las revelamos con la nueva ciudad arriba
             gsap.fromTo(labelsGroup.position, { y: -8 }, { y: 0, duration: 1.2, ease: "expo.out" });
 
             if (prevMode === 'valpo' && newMode === 'baires') {
-                // GIRO 180°: Buenos Aires (abajo) sube arriba; Valparaíso (arriba) pasa abajo sin desaparecer
                 bairesSideGroup.rotation.x = Math.PI;
-                gsap.to(flipGroup.rotation, { x: Math.PI, duration: 1.65, ease: "power3.inOut" });
+                gsap.to(flipGroup.rotation, { x: Math.PI, duration: 1.6, ease: "power3.inOut" });
             } else if (prevMode === 'baires' && newMode === 'valpo') {
-                // GIRO INVERSO 180°: Valparaíso vuelve arriba; Buenos Aires vuelve abajo
                 bairesSideGroup.rotation.x = Math.PI;
-                gsap.to(flipGroup.rotation, { x: 0, duration: 1.65, ease: "power3.inOut" });
+                gsap.to(flipGroup.rotation, { x: 0, duration: 1.6, ease: "power3.inOut" });
             } else if (prevMode === 'valpo' && newMode === 'fusion') {
-                // PLEGADO: Valparaíso queda arriba y Buenos Aires sube 180° desde abajo para unirse
                 gsap.to(flipGroup.rotation, { x: 0, duration: 1.4, ease: "power3.inOut" });
                 gsap.to(bairesSideGroup.rotation, { x: 0, duration: 1.5, ease: "expo.inOut" });
             } else if (prevMode === 'fusion' && newMode === 'valpo') {
-                // DESPLIEGUE: Buenos Aires vuelve a abrirse 180° hacia abajo
                 gsap.to(flipGroup.rotation, { x: 0, duration: 1.4, ease: "power3.inOut" });
                 gsap.to(bairesSideGroup.rotation, { x: Math.PI, duration: 1.5, ease: "expo.inOut" });
             } else if (prevMode === 'baires' && newMode === 'fusion') {
-                // PLEGADO DESDE BS. AS.: Buenos Aires permanece arriba (flip + ba = 2*PI) mientras Valparaíso sube desde abajo
                 gsap.to(flipGroup.rotation, { x: 0, duration: 1.5, ease: "expo.inOut" });
                 gsap.to(bairesSideGroup.rotation, {
                     x: Math.PI * 2,
@@ -2285,33 +2348,23 @@ document.addEventListener('DOMContentLoaded', () => {
                     onComplete: () => { bairesSideGroup.rotation.x = 0; }
                 });
             } else if (prevMode === 'fusion' && newMode === 'baires') {
-                // DESPLIEGUE HACIA BS. AS.: Buenos Aires queda arriba mientras Valparaíso baja 180° hacia abajo
                 bairesSideGroup.rotation.x = Math.PI * 2;
                 gsap.to(flipGroup.rotation, { x: Math.PI, duration: 1.5, ease: "expo.inOut" });
                 gsap.to(bairesSideGroup.rotation, { x: Math.PI, duration: 1.5, ease: "expo.inOut" });
             }
 
-            // Coreografía de cámara: toma ligera distancia lateral para apreciar el giro completo de ambos lados y vuelve a encuadrar
-            if (!isAbstract) {
-                gsap.to(controls.target, { x: 0, y: 0, z: 0, duration: 1.65, ease: "power3.inOut" });
-                const tlMapCam = gsap.timeline({
-                    onComplete: () => { isFlipping = false; controls.enabled = true; }
-                });
-                tlMapCam
-                    .to(camera.position, { x: 160, y: 680, z: 540, duration: 0.75, ease: "power2.out" })
-                    .to(camera.position, { x: 0, y: 980, z: 35, duration: 0.95, ease: "power3.inOut" });
-            } else if (activeScenario) {
+            if (activeScenario) {
                 isFlipping = false;
                 const s = DATASETS[territoryMode].scenarios[activeScenario];
                 focusCameraOn(s.x, s.z, 'scenario');
             } else {
-                gsap.to(controls.target, { x: 0, y: 0, z: 0, duration: 1.65, ease: "power3.inOut" });
+                gsap.to(controls.target, { x: 0, y: 0, z: 0, duration: 1.6, ease: "power3.inOut" });
                 const tlFlipCam = gsap.timeline({
                     onComplete: () => { isFlipping = false; controls.enabled = true; }
                 });
                 tlFlipCam
-                    .to(camera.position, { x: 150, y: 210, z: 1020, duration: 0.75, ease: "power2.out" })
-                    .to(camera.position, { x: 0, y: getRestingCameraY(), z: 870, duration: 0.95, ease: "power3.inOut" });
+                    .to(camera.position, { x: 145, y: 240, z: 990, duration: 0.72, ease: "power2.out" })
+                    .to(camera.position, { x: 0, y: getRestingCameraY(), z: 860, duration: 0.92, ease: "power3.inOut" });
             }
         }
     }
@@ -2320,7 +2373,16 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.addEventListener('click', function (e) {
             e.preventDefault();
             if (isIntroPlaying) return;
-            switchTerritoryMode(this.dataset.territory);
+            const targetMode = this.dataset.territory;
+
+            // Fusión requiere que ambos recorridos (arriba y abajo) estén visibles primero
+            if (targetMode === 'fusion' && territoryMode !== 'fusion' && (!showOppositeSide || activeScenario)) {
+                showFusionPrereqPopup();
+                return;
+            }
+
+            closeFusionPrereqPopup();
+            switchTerritoryMode(targetMode);
         });
     });
 
@@ -2334,22 +2396,42 @@ document.addEventListener('DOMContentLoaded', () => {
                 updateHemisphereVisibility();
                 setWaveHighlight(highlightedCornerId, highlightedBaseLine);
             } else {
-                showOppositeSide = !showOppositeSide;
-                updateHemisphereVisibility();
+                // Si había un recorrido individual activo y pulsan ver ambos recorridos, volvemos a las 6 esquinas para mostrar ambos países
+                if (activeScenario) {
+                    activeScenario = null;
+                    document.querySelectorAll('.scenario-btn').forEach(b => b.classList.remove('active'));
+                    for (let k in activeCorners) {
+                        activeCorners[k] = true;
+                        cornerNodes[k].sprite.visible = true;
+                        cornerNodes[k].dot.visible = true;
+                        cornerNodes[k].vAnchor.visible = true;
+                        cornerNodes[k].bAnchor.visible = true;
+                        cornerNodes[k].ring.visible = true;
+                    }
+                    document.querySelectorAll('.corner-btn').forEach(b => b.classList.add('active'));
+                    showOppositeSide = true;
+                    closeFusionPrereqPopup();
+                    generateThreads(true);
+                    resetCamera();
+                } else {
+                    showOppositeSide = !showOppositeSide;
+                    if (showOppositeSide) closeFusionPrereqPopup();
+                    updateHemisphereVisibility();
+                }
             }
         });
     }
 
     // =========================================================================
-    // BUCLE PRINCIPAL DE ANIMACIÓN Y DETECCIÓN DE CURSOR EN AMBOS LADOS
+    // BUCLE PRINCIPAL DE ANIMACIÓN Y DETECCIÓN DE CURSOR
     // =========================================================================
     function animate() {
         requestAnimationFrame(animate);
 
         const elapsed = clock.getElapsedTime();
 
-        if (isAbstract && !hoveredTarget && !isFlipping) {
-            mainGroup.rotation.y += 0.00095;
+        if (!hoveredTarget && !isFlipping && !activeScenario) {
+            mainGroup.rotation.y += 0.00072;
         }
 
         for (let key in cornerNodes) {
@@ -2405,13 +2487,6 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
             }
-
-            if (!detectedHit && !detectedWave && !isAbstract) {
-                const mapIntersects = raycaster.intersectObject(plane);
-                if (mapIntersects.length > 0) {
-                    detectedHit = plane;
-                }
-            }
         }
 
         const defaultDotScale = isLightMode ? 1.25 : 1.0;
@@ -2420,15 +2495,15 @@ document.addEventListener('DOMContentLoaded', () => {
             const ud = detectedHit.userData;
 
             if (hoveredTarget !== detectedHit) {
-                if (hoveredTarget && hoveredTarget.userData && (hoveredTarget.userData.type === 'corner' || hoveredTarget.userData.type === 'scenario')) {
+                if (hoveredTarget && hoveredTarget.userData && hoveredTarget.userData.dotMesh) {
                     gsap.to(hoveredTarget.userData.dotMesh.scale, { x: defaultDotScale, y: defaultDotScale, z: defaultDotScale, duration: 0.3, ease: "power2.out" });
                 }
 
                 hoveredTarget = detectedHit;
                 container.style.cursor = 'pointer';
 
-                if (ud.type === 'corner' || ud.type === 'scenario') {
-                    gsap.to(ud.dotMesh.scale, { x: 2.9, y: 2.9, z: 2.9, duration: 0.35, ease: "back.out(2)" });
+                if (ud.type === 'corner' && ud.dotMesh) {
+                    gsap.to(ud.dotMesh.scale, { x: 2.8, y: 2.8, z: 2.8, duration: 0.35, ease: "back.out(2)" });
                 }
 
                 if (ud.type === 'corner') {
@@ -2444,29 +2519,31 @@ document.addEventListener('DOMContentLoaded', () => {
             container.style.cursor = 'pointer';
 
             if (hoveredTarget !== detectedWave) {
-                if (hoveredTarget && hoveredTarget.userData && (hoveredTarget.userData.type === 'corner' || hoveredTarget.userData.type === 'scenario')) {
+                if (hoveredTarget && hoveredTarget.userData && hoveredTarget.userData.dotMesh) {
                     gsap.to(hoveredTarget.userData.dotMesh.scale, { x: defaultDotScale, y: defaultDotScale, z: defaultDotScale, duration: 0.3, ease: "power2.out" });
                 }
                 hoveredTarget = detectedWave;
 
-                // Si la onda pertenece a la ciudad superior enfocada (o estamos en Fusión), agranda su nodo superior
                 if (territoryMode === 'fusion' || ud.city === territoryMode) {
                     const originNode = cornerNodes[ud.cornerId];
                     if (originNode && originNode.dot) {
-                        gsap.to(originNode.dot.scale, { x: 2.3, y: 2.3, z: 2.3, duration: 0.3, ease: "power2.out" });
+                        gsap.to(originNode.dot.scale, { x: 2.2, y: 2.2, z: 2.2, duration: 0.3, ease: "power2.out" });
                     }
                 }
 
                 setWaveHighlight(ud.cornerId, detectedWave);
-                renderCornerTooltip(ud.cornerId, 'wave', ud.targetCornerId, ud.city);
+
+                // Si el usuario seleccionó un Recorrido común, al pasar por sus ondas también ve la explicación de ese recorrido
+                if (activeScenario) {
+                    renderSpecialTooltip({ type: 'scenario', id: activeScenario });
+                } else {
+                    renderCornerTooltip(ud.cornerId, 'wave', ud.targetCornerId, ud.city);
+                }
             }
         } else {
             if (hoveredTarget) {
                 for (let k in cornerNodes) {
                     gsap.to(cornerNodes[k].dot.scale, { x: defaultDotScale, y: defaultDotScale, z: defaultDotScale, duration: 0.3, ease: "power2.out" });
-                }
-                for (let k in scenarioObjects) {
-                    gsap.to(scenarioObjects[k].dot.scale, { x: 1, y: 1, z: 1, duration: 0.3, ease: "power2.out" });
                 }
                 hoveredTarget = null;
                 setWaveHighlight(null, null);
@@ -2509,11 +2586,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // =========================================================================
-    // INTERACCIONES DEL PANEL IZQUIERDO
+    // INTERACCIONES DE BOTONES DEL MENÚ IZQUIERDO
     // =========================================================================
-    const speedSlider = document.getElementById('speed-slider');
-    speedSlider.addEventListener('input', (e) => { globalSpeed = parseFloat(e.target.value); });
-
     function toggleFrictionRing(fId, active) {
         const ring = frictionRings[fId];
         if (!ring || typeof gsap === 'undefined') return;
@@ -2559,9 +2633,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (activeScenario) {
                 activeScenario = null;
                 document.querySelectorAll('.scenario-btn').forEach(b => b.classList.remove('active'));
-                for (let sKey in scenarioObjects) {
-                    scenarioObjects[sKey].dot.visible = false;
-                }
             }
 
             if (this.dataset.corner) {
@@ -2606,9 +2677,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 frictions[key] = false;
                 toggleFrictionRing(key, false);
             }
-            for (let sKey in scenarioObjects) {
-                scenarioObjects[sKey].dot.visible = false;
-            }
 
             if (wasActive) {
                 activeScenario = null;
@@ -2648,7 +2716,6 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (cBtn) cBtn.classList.add('active');
                 });
 
-                scenarioObjects[id].dot.visible = true;
                 focusCameraOn(s.x, s.z, 'scenario');
             }
 
@@ -2656,66 +2723,43 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    // Botón superior para Ocultar o Mostrar el Mapa (sin aplanar la perspectiva de las alturas)
     btnConcreto.addEventListener('click', (e) => {
         e.preventDefault();
         if (isIntroPlaying) return;
         isAbstract = !isAbstract;
 
-        gsap.killTweensOf(camera.position);
-        gsap.killTweensOf(controls.target);
-        gsap.killTweensOf(mainGroup.rotation);
         gsap.killTweensOf(concretoGroup.position);
         gsap.killTweensOf([cadMatValpo, cadSubMatValpo, cadMatBaires, cadSubMatBaires]);
-        controls.enabled = false;
 
         updateConcretoButtonStyles();
         syncMapBlocksForMode();
         updateHemisphereVisibility();
 
-        const mainOp = isLightMode ? 0.88 : 0.82;
-        const subOp = isLightMode ? 0.45 : 0.38;
-        const lblOp = isLightMode ? 0.92 : 0.88;
+        const mainOp = isLightMode ? 0.85 : 0.78;
+        const subOp = isLightMode ? 0.42 : 0.35;
+        const lblOp = isLightMode ? 0.90 : 0.85;
 
         if (typeof gsap !== 'undefined') {
             if (!isAbstract) {
                 concretoGroup.visible = true;
-                concretoGroup.position.y = -30;
+                gsap.fromTo(concretoGroup.position, { y: -24 }, { y: 0, duration: 1.1, ease: "expo.out" });
 
-                gsap.to(camera.position, {
-                    x: 0, y: 980, z: 35,
-                    duration: 2.3,
-                    ease: "power3.inOut",
-                    onComplete: () => { controls.enabled = true; }
-                });
-                gsap.to(controls.target, { x: 0, y: 0, z: 0, duration: 2.3, ease: "power3.inOut" });
-                gsap.to(mainGroup.rotation, { y: 0, duration: 1.9, ease: "power3.inOut" });
-                gsap.to(concretoGroup.position, { y: 0, duration: 1.5, ease: "expo.out" });
+                const fMult = territoryMode === 'fusion' ? 0.70 : 1.0;
+                gsap.to(cadMatValpo, { opacity: mainOp * fMult, duration: 1.0, ease: "power2.out" });
+                gsap.to(cadSubMatValpo, { opacity: subOp * fMult, duration: 1.0, ease: "power2.out" });
+                gsap.to(cadMatBaires, { opacity: mainOp * (territoryMode === 'fusion' ? 0.80 : 1.0), duration: 1.0, ease: "power2.out" });
+                gsap.to(cadSubMatBaires, { opacity: subOp * (territoryMode === 'fusion' ? 0.80 : 1.0), duration: 1.0, ease: "power2.out" });
 
-                const fMult = territoryMode === 'fusion' ? 0.72 : 1.0;
-                gsap.to(cadMatValpo, { opacity: mainOp * fMult, duration: 1.4, ease: "power2.out" });
-                gsap.to(cadSubMatValpo, { opacity: subOp * fMult, duration: 1.4, ease: "power2.out" });
-                gsap.to(cadMatBaires, { opacity: mainOp * (territoryMode === 'fusion' ? 0.82 : 1.0), duration: 1.4, ease: "power2.out" });
-                gsap.to(cadSubMatBaires, { opacity: subOp * (territoryMode === 'fusion' ? 0.82 : 1.0), duration: 1.4, ease: "power2.out" });
-
-                mapLabelPlanesValpo.forEach(m => gsap.to(m.material, { opacity: territoryMode === 'fusion' ? lblOp * 0.65 : lblOp, duration: 1.4 }));
-                mapLabelPlanesBaires.forEach(m => gsap.to(m.material, { opacity: territoryMode === 'fusion' ? lblOp * 0.85 : lblOp, duration: 1.4 }));
-
-                tooltip.classList.remove('visible');
+                mapLabelPlanesValpo.forEach(m => gsap.to(m.material, { opacity: territoryMode === 'fusion' ? lblOp * 0.62 : lblOp, duration: 1.0 }));
+                mapLabelPlanesBaires.forEach(m => gsap.to(m.material, { opacity: territoryMode === 'fusion' ? lblOp * 0.82 : lblOp, duration: 1.0 }));
             } else {
-                gsap.to(camera.position, {
-                    x: 0, y: getRestingCameraY(), z: 870,
-                    duration: 1.9,
-                    ease: "power3.inOut",
-                    onComplete: () => { controls.enabled = true; }
-                });
-                gsap.to(controls.target, { x: 0, y: 0, z: 0, duration: 1.9, ease: "power3.inOut" });
-                gsap.to(concretoGroup.position, { y: -30, duration: 1.0, ease: "power2.in" });
-
-                mapLabelPlanesValpo.forEach(m => gsap.to(m.material, { opacity: 0, duration: 0.75 }));
-                mapLabelPlanesBaires.forEach(m => gsap.to(m.material, { opacity: 0, duration: 0.75 }));
+                gsap.to(concretoGroup.position, { y: -24, duration: 0.8, ease: "power2.in" });
+                mapLabelPlanesValpo.forEach(m => gsap.to(m.material, { opacity: 0, duration: 0.65 }));
+                mapLabelPlanesBaires.forEach(m => gsap.to(m.material, { opacity: 0, duration: 0.65 }));
                 gsap.to([cadMatValpo, cadSubMatValpo, cadMatBaires, cadSubMatBaires], {
                     opacity: 0,
-                    duration: 0.85,
+                    duration: 0.75,
                     onComplete: () => { concretoGroup.visible = false; }
                 });
             }
