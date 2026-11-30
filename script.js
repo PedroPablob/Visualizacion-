@@ -116,6 +116,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const waveGuidePopup = document.getElementById('wave-guide-popup');
     const btnCloseGuide = document.getElementById('btn-close-guide');
     const btnOpenGuide = document.getElementById('btn-open-guide');
+    const vizTopBar = document.getElementById('viz-top-bar');
+    const vizBottomNav = document.getElementById('viz-bottom-nav');
+    const landingLinkBottom = document.getElementById('landing-link-bottom');
+    const btnResetView = document.getElementById('btn-reset-view');
+    const liveInsightCard = document.getElementById('live-insight-card');
+    const sectionComparador = document.getElementById('section-comparador');
+    const sectionRadiografia = document.getElementById('section-radiografia');
+    let currentMainView = '3d';
     const fusionPrereqPopup = document.getElementById('fusion-prereq-popup');
     const btnCloseFusionPopup = document.getElementById('btn-close-fusion-popup');
     const fusionTerritoryBtn = document.querySelector('.territory-btn[data-territory="fusion"]');
@@ -1439,10 +1447,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const densityScale = territoryMode === 'fusion' ? 0.68 : 0.94;
 
-        // Cuando se selecciona un Recorrido específico de una sola ciudad, NO se duplica en la otra ciudad
-        if (activeScenario && territoryMode === 'valpo') {
+        // Cuando se selecciona un Recorrido o se filtran esquinas específicas de una sola ciudad, NUNCA se duplican flujos en la ciudad inferior
+        const isSingleCityIsolated = (territoryMode !== 'fusion') && (Boolean(activeScenario) || activeIds.length < 6);
+        if (isSingleCityIsolated && territoryMode === 'valpo') {
             populateCityThreads('valpo', valpoThreadsGroup, activeIds, densityScale);
-        } else if (activeScenario && territoryMode === 'baires') {
+        } else if (isSingleCityIsolated && territoryMode === 'baires') {
             populateCityThreads('baires', bairesThreadsGroup, activeIds, densityScale);
         } else {
             populateCityThreads('valpo', valpoThreadsGroup, activeIds, densityScale);
@@ -1859,29 +1868,29 @@ document.addEventListener('DOMContentLoaded', () => {
     const themeText = document.getElementById('theme-text');
     const btnConcreto = document.getElementById('btn-concreto');
 
+    function areAllSixCornersActive() {
+        return Object.values(activeCorners).every(Boolean);
+    }
+
     function syncFusionLockState() {
         if (!fusionTerritoryBtn) return;
-        const canFuse = (territoryMode === 'fusion') || (showOppositeSide && !activeScenario);
+        const canFuse = (territoryMode === 'fusion') || (showOppositeSide && !activeScenario && areAllSixCornersActive());
         fusionTerritoryBtn.classList.toggle('locked', !canFuse);
     }
 
     function updateHemisphereVisibility() {
+        const allSixOn = areAllSixCornersActive();
+        const ds = DATASETS[territoryMode];
+
         if (territoryMode === 'valpo') {
             valpoSideGroup.visible = true;
-            // Si hay un Recorrido individual activo, NO duplicamos ondas en la ciudad inferior
-            const showMirrorNow = showOppositeSide && !activeScenario;
+            // Nunca duplicar flujos abajo si se filtran esquinas sueltas o un recorrido individual
+            const showMirrorNow = showOppositeSide && !activeScenario && allSixOn;
             bairesSideGroup.visible = showMirrorNow;
             horizonSeamGroup.visible = showMirrorNow && isAbstract;
 
-            if (mirrorText) {
-                if (activeScenario) {
-                    mirrorText.innerText = 'Ver ambos recorridos (salir de ruta)';
-                } else {
-                    mirrorText.innerText = showOppositeSide
-                        ? 'Ver ambos recorridos: Sí'
-                        : 'Ver ambos recorridos: No';
-                }
-            }
+            if (mirrorText) mirrorText.innerText = 'Ver ambos';
+            if (btnMirrorSide) btnMirrorSide.classList.toggle('is-on', showMirrorNow);
             if (mirrorDot) mirrorDot.classList.toggle('active', showMirrorNow);
 
             if (sidebarSubtitle) {
@@ -1891,19 +1900,12 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } else if (territoryMode === 'baires') {
             bairesSideGroup.visible = true;
-            const showMirrorNow = showOppositeSide && !activeScenario;
+            const showMirrorNow = showOppositeSide && !activeScenario && allSixOn;
             valpoSideGroup.visible = showMirrorNow;
             horizonSeamGroup.visible = showMirrorNow && isAbstract;
 
-            if (mirrorText) {
-                if (activeScenario) {
-                    mirrorText.innerText = 'Ver ambos recorridos (salir de ruta)';
-                } else {
-                    mirrorText.innerText = showOppositeSide
-                        ? 'Ver ambos recorridos: Sí'
-                        : 'Ver ambos recorridos: No';
-                }
-            }
+            if (mirrorText) mirrorText.innerText = 'Ver ambos';
+            if (btnMirrorSide) btnMirrorSide.classList.toggle('is-on', showMirrorNow);
             if (mirrorDot) mirrorDot.classList.toggle('active', showMirrorNow);
 
             if (sidebarSubtitle) {
@@ -1915,15 +1917,19 @@ document.addEventListener('DOMContentLoaded', () => {
             valpoSideGroup.visible = true;
             bairesSideGroup.visible = true;
             horizonSeamGroup.visible = false;
-            if (mirrorText) {
-                mirrorText.innerText = fusionSplitVisual
-                    ? 'Distinguir Chile y Argentina: Sí'
-                    : 'Distinguir Chile y Argentina: No';
-            }
+            if (mirrorText) mirrorText.innerText = 'Separar';
+            if (btnMirrorSide) btnMirrorSide.classList.toggle('is-on', fusionSplitVisual);
             if (mirrorDot) mirrorDot.classList.toggle('active', fusionSplitVisual);
             if (sidebarSubtitle) sidebarSubtitle.innerText = DATASETS.fusion.subtitle;
         }
+
+        if (leyendaTitle) leyendaTitle.innerText = ds.leyendaTitle;
+        if (leyendaDesc) leyendaDesc.innerText = ds.leyendaDesc;
+
         syncFusionLockState();
+        if (typeof syncResetButtonVisibility === 'function') {
+            syncResetButtonVisibility();
+        }
     }
 
     function applyTerritoryUI() {
@@ -2099,6 +2105,8 @@ document.addEventListener('DOMContentLoaded', () => {
             e.preventDefault();
             isLightMode = !isLightMode;
             applyThemeToScene();
+            if (typeof renderComparator === 'function') renderComparator();
+            if (typeof renderRadiografia === 'function') renderRadiografia();
         });
     }
 
@@ -2111,7 +2119,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function showPostIntroUI() {
         if (skipIntroBtn) skipIntroBtn.classList.add('hidden');
-        if (btnOpenGuide) btnOpenGuide.classList.remove('hidden');
+        if (vizTopBar) vizTopBar.classList.remove('hidden');
+        if (vizBottomNav) vizBottomNav.classList.remove('hidden');
     }
 
     function finishIntro(jumpCamera = true) {
@@ -2373,10 +2382,11 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.addEventListener('click', function (e) {
             e.preventDefault();
             if (isIntroPlaying) return;
+            if (currentMainView !== '3d' && typeof switchMainView === 'function') switchMainView('3d');
             const targetMode = this.dataset.territory;
 
-            // Fusión requiere que ambos recorridos (arriba y abajo) estén visibles primero
-            if (targetMode === 'fusion' && territoryMode !== 'fusion' && (!showOppositeSide || activeScenario)) {
+            // Fusión requiere que ambos recorridos (arriba y abajo) con las 6 esquinas estén visibles primero
+            if (targetMode === 'fusion' && territoryMode !== 'fusion' && (!showOppositeSide || activeScenario || !areAllSixCornersActive())) {
                 showFusionPrereqPopup();
                 return;
             }
@@ -2390,14 +2400,15 @@ document.addEventListener('DOMContentLoaded', () => {
         btnMirrorSide.addEventListener('click', (e) => {
             e.preventDefault();
             if (isIntroPlaying) return;
+            if (currentMainView !== '3d' && typeof switchMainView === 'function') switchMainView('3d');
 
             if (territoryMode === 'fusion') {
                 fusionSplitVisual = !fusionSplitVisual;
                 updateHemisphereVisibility();
                 setWaveHighlight(highlightedCornerId, highlightedBaseLine);
             } else {
-                // Si había un recorrido individual activo y pulsan ver ambos recorridos, volvemos a las 6 esquinas para mostrar ambos países
-                if (activeScenario) {
+                // Si había un recorrido individual o esquinas apagadas y pulsan "Ver ambos", encendemos las 6 esquinas de ambos países
+                if (activeScenario || !areAllSixCornersActive()) {
                     activeScenario = null;
                     document.querySelectorAll('.scenario-btn').forEach(b => b.classList.remove('active'));
                     for (let k in activeCorners) {
@@ -2416,7 +2427,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else {
                     showOppositeSide = !showOppositeSide;
                     if (showOppositeSide) closeFusionPrereqPopup();
-                    updateHemisphereVisibility();
+                    generateThreads(false);
+                    [valpoThreadsGroup, bairesThreadsGroup].forEach(grp => {
+                        grp.children.forEach(line => {
+                            if (line.userData.type === 'base') {
+                                line.userData.currentPoint = line.userData.totalPoints;
+                                line.geometry.setDrawRange(0, line.userData.totalPoints);
+                            }
+                        });
+                    });
                 }
             }
         });
@@ -2625,6 +2644,7 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.addEventListener('click', function (e) {
             e.preventDefault();
             if (isIntroPlaying) return;
+            if (currentMainView !== '3d' && typeof switchMainView === 'function') switchMainView('3d');
 
             this.classList.toggle('active');
             const isActivating = this.classList.contains('active');
@@ -2669,6 +2689,7 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.addEventListener('click', function (e) {
             e.preventDefault();
             if (isIntroPlaying) return;
+            if (currentMainView !== '3d' && typeof switchMainView === 'function') switchMainView('3d');
 
             const wasActive = this.classList.contains('active');
 
@@ -2727,6 +2748,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnConcreto.addEventListener('click', (e) => {
         e.preventDefault();
         if (isIntroPlaying) return;
+        if (currentMainView !== '3d' && typeof switchMainView === 'function') switchMainView('3d');
         isAbstract = !isAbstract;
 
         gsap.killTweensOf(concretoGroup.position);
@@ -2765,6 +2787,527 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
     });
+
+    // =========================================================================
+    // SECCIONES INTERACTIVAS 02 (COMPARADOR CON ANIMACIONES) Y 03 (ESQUINAS Y ENCUESTAS)
+    // =========================================================================
+    const CORNER_ANALYTICS = {
+        valpo: {
+            1: { id: 1, city: 'valpo', cityLabel: 'Valparaíso', short: 'Calle Blanco', rankTitle: 'Calle Blanco (Paraderos) · Esquina 1', total: 2650, min: 100, flow: 26.5, pause: 7.1, jaywalk: 19, veh: 16.0, waitMax: 8, note: 'Mayor volumen total en Chile; paradero principal de micros.' },
+            2: { id: 2, city: 'valpo', cityLabel: 'Valparaíso', short: 'Salida Metro Puerto', rankTitle: 'Salida Metro Puerto · Esquina 2', total: 2350, min: 89, flow: 26.4, pause: 9.0, jaywalk: 27, veh: 14.2, waitMax: 0, note: 'Descarga en pulsos cada vez que llega un tren a Estación Puerto.' },
+            3: { id: 3, city: 'valpo', cityLabel: 'Valparaíso', short: 'Cochrane Norte', rankTitle: 'Cochrane Norte (Locales) · Esquina 3', total: 1953, min: 90, flow: 21.7, pause: 11.1, jaywalk: 43, veh: 11.1, waitMax: 19, note: 'Mayor detención en Sotomayor: hasta 19 esperando locomoción.' },
+            4: { id: 4, city: 'valpo', cityLabel: 'Valparaíso', short: 'Cochrane Sur', rankTitle: 'Cochrane Sur (Cruce) · Esquina 4', total: 1800, min: 90, flow: 20.0, pause: 9.1, jaywalk: 56, veh: 9.5, waitMax: 13, note: 'Récord absoluto de cruce fuera del paso de cebra (56%).' },
+            5: { id: 5, city: 'valpo', cityLabel: 'Valparaíso', short: 'Calle Prat', rankTitle: 'Calle Prat (Bancos) · Esquina 5', total: 1872, min: 80, flow: 23.4, pause: 5.1, jaywalk: 44, veh: 10.1, waitMax: 0, note: 'Eje financiero y de trámites; paso directo casi sin pausa.' },
+            6: { id: 6, city: 'valpo', cityLabel: 'Valparaíso', short: 'Edificio Armada', rankTitle: 'Edificio Armada · Esquina 6', total: 1674, min: 90, flow: 18.6, pause: 5.4, jaywalk: 49, veh: 8.4, waitMax: 0, note: 'Explanada abierta frente a la Armada; 49% corta en diagonal.' }
+        },
+        baires: {
+            1: { id: 1, city: 'baires', cityLabel: 'Buenos Aires', short: 'Calle Balcarce', rankTitle: 'Calle Balcarce (Casa Rosada) · Esquina 1', total: 625, min: 40, flow: 15.6, pause: 7.9, jaywalk: 16, veh: 6.2, waitMax: 0, note: 'Borde sur de Casa Rosada; cruce más ordenado del estudio (16%).' },
+            2: { id: 2, city: 'baires', cityLabel: 'Buenos Aires', short: 'Banco Nación', rankTitle: 'Banco Nación (Paraderos) · Esquina 2', total: 598, min: 40, flow: 15.0, pause: 22.9, jaywalk: 17, veh: 8.4, waitMax: 7, note: 'Alta espera por semáforos largos y colectivos en Av. Rivadavia.' },
+            3: { id: 3, city: 'baires', cityLabel: 'Buenos Aires', short: 'Calle Reconquista', rankTitle: 'Calle Reconquista (Oficinas) · Esquina 3', total: 1235, min: 40, flow: 30.9, pause: 13.0, jaywalk: 20, veh: 13.4, waitMax: 10, note: 'Récord de ritmo de ambos países: 30,9 personas por minuto.' },
+            4: { id: 4, city: 'baires', cityLabel: 'Buenos Aires', short: 'Calle Defensa', rankTitle: 'Calle Defensa (Sur) · Esquina 4', total: 389, min: 30, flow: 13.0, pause: 9.5, jaywalk: 23, veh: 13.0, waitMax: 14, note: 'Salida hacia San Telmo con hasta 14 personas esperando bus.' },
+            5: { id: 5, city: 'baires', cityLabel: 'Buenos Aires', short: 'Bolívar Sur', rankTitle: 'Calle Bolívar (Cabildo) · Esquina 5', total: 505, min: 30, flow: 16.8, pause: 6.5, jaywalk: 24, veh: 16.8, waitMax: 0, note: 'Junto al Cabildo; mayor tráfico vehicular y cruce libre de Bs. As.' },
+            6: { id: 6, city: 'baires', cityLabel: 'Buenos Aires', short: 'Catedral y Subte', rankTitle: 'Catedral y Salida Subte · Esquina 6', total: 287, min: 30, flow: 9.6, pause: 26.1, jaywalk: 18, veh: 9.5, waitMax: 0, note: 'Récord de detención (26,1%) por grupos turísticos y salidas de Subte.' }
+        }
+    };
+
+    function fmtDec(val) {
+        return Number(val).toFixed(1).replace('.', ',');
+    }
+
+    function syncResetButtonVisibility() {
+        if (!btnResetView) return;
+        const allCornersOn = areAllSixCornersActive();
+        const anyFrictionOn = frictions.vehiculos || frictions.personas || frictions.desorientacion;
+        const isModified = !allCornersOn || anyFrictionOn || Boolean(activeScenario) || showOppositeSide || isAbstract || territoryMode !== 'valpo';
+        btnResetView.classList.toggle('hidden', !isModified);
+    }
+
+    function resetAllToDefault() {
+        if (isIntroPlaying) finishIntro(false);
+        closeFusionPrereqPopup();
+        closeWaveGuide();
+
+        if (currentMainView !== '3d') {
+            switchMainView('3d');
+        }
+
+        activeScenario = null;
+        showOppositeSide = false;
+        fusionSplitVisual = false;
+
+        for (let k in frictions) {
+            frictions[k] = false;
+            toggleFrictionRing(k, false);
+        }
+        document.querySelectorAll('.friction-btn, .scenario-btn').forEach(b => b.classList.remove('active'));
+
+        for (let k in activeCorners) {
+            activeCorners[k] = true;
+            if (cornerNodes[k]) {
+                cornerNodes[k].sprite.visible = true;
+                cornerNodes[k].dot.visible = true;
+                cornerNodes[k].vAnchor.visible = true;
+                cornerNodes[k].bAnchor.visible = true;
+                cornerNodes[k].ring.visible = true;
+            }
+        }
+        document.querySelectorAll('.corner-btn').forEach(b => b.classList.add('active'));
+
+        if (isAbstract) {
+            isAbstract = false;
+            concretoGroup.visible = true;
+            concretoGroup.position.y = 0;
+            updateConcretoButtonStyles();
+        }
+
+        if (territoryMode !== 'valpo') {
+            switchTerritoryMode('valpo');
+            generateThreads(true);
+        } else {
+            applyTerritoryUI();
+            generateThreads(true);
+            resetCamera();
+        }
+    }
+
+    if (btnResetView) {
+        btnResetView.addEventListener('click', (e) => {
+            e.preventDefault();
+            resetAllToDefault();
+        });
+    }
+
+    function setExactCornersAndFrictions(cornerList, frictionList) {
+        activeScenario = null;
+        document.querySelectorAll('.scenario-btn').forEach(b => b.classList.remove('active'));
+
+        for (let k in activeCorners) {
+            const on = cornerList.includes(Number(k));
+            activeCorners[k] = on;
+            if (cornerNodes[k]) {
+                cornerNodes[k].sprite.visible = on;
+                cornerNodes[k].dot.visible = on;
+                cornerNodes[k].vAnchor.visible = on;
+                cornerNodes[k].bAnchor.visible = on;
+                cornerNodes[k].ring.visible = on;
+            }
+        }
+        document.querySelectorAll('.corner-btn').forEach(b => {
+            b.classList.toggle('active', activeCorners[b.dataset.corner]);
+        });
+
+        for (let fKey in frictions) {
+            const fOn = frictionList.includes(fKey);
+            frictions[fKey] = fOn;
+            toggleFrictionRing(fKey, fOn);
+        }
+        document.querySelectorAll('.friction-btn').forEach(b => {
+            b.classList.toggle('active', frictions[b.dataset.friction]);
+        });
+    }
+
+    // --- ANIMACIÓN SUAVE DE BARRAS DE ENCUESTAS ---
+    function animateSurveyBars() {
+        if (typeof gsap === 'undefined' || !sectionRadiografia) return;
+        const bars = sectionRadiografia.querySelectorAll('.rsk-bar-cl, .rsk-bar-ar, .rsc-dual-track i');
+        gsap.killTweensOf(bars);
+        gsap.fromTo(bars,
+            { scaleX: 0, transformOrigin: 'left center' },
+            { scaleX: 1, duration: 0.85, stagger: 0.03, ease: 'expo.out' }
+        );
+    }
+
+    // --- NAVEGACIÓN ENTRE LAS 3 SECCIONES ABAJO A LA IZQUIERDA ---
+    function switchMainView(viewName) {
+        if (isIntroPlaying) finishIntro(true);
+        currentMainView = viewName;
+
+        document.querySelectorAll('.viz-tab').forEach(tab => {
+            const isTarget = tab.dataset.view === viewName;
+            tab.classList.toggle('active', isTarget);
+            tab.setAttribute('aria-selected', isTarget ? 'true' : 'false');
+        });
+
+        if (sectionComparador) sectionComparador.classList.toggle('hidden', viewName !== 'comparador');
+        if (sectionRadiografia) sectionRadiografia.classList.toggle('hidden', viewName !== 'radiografia');
+
+        const in3D = viewName === '3d';
+        if (liveInsightCard) liveInsightCard.classList.toggle('panel-hidden', !in3D);
+        if (landingLinkBottom) landingLinkBottom.classList.toggle('panel-hidden', !in3D);
+
+        if (!in3D) {
+            hoveredTarget = null;
+            tooltip.classList.remove('visible');
+            closeWaveGuide();
+            closeFusionPrereqPopup();
+            controls.enabled = false;
+            if (viewName === 'comparador') renderComparator(true);
+            if (viewName === 'radiografia') {
+                renderRadiografia(true);
+                animateSurveyBars();
+            }
+        } else {
+            controls.enabled = !isIntroPlaying && !isFlipping;
+        }
+    }
+
+    document.querySelectorAll('.viz-tab').forEach(tab => {
+        tab.addEventListener('click', (e) => {
+            e.preventDefault();
+            switchMainView(tab.dataset.view);
+        });
+    });
+
+    // --- SECCIÓN 02: LÓGICA DEL COMPARADOR CARA A CARA (A vs B) ---
+    const selectCompValpo = document.getElementById('select-comp-valpo');
+    const selectCompBaires = document.getElementById('select-comp-baires');
+    const compCardValpo = document.getElementById('comp-card-valpo');
+    const compCardBaires = document.getElementById('comp-card-baires');
+    const compMirrorSvg = document.getElementById('comp-mirror-svg');
+    const compVerdictBadge = document.getElementById('comp-verdict-badge');
+    const compButterflyRows = document.getElementById('comp-butterfly-rows');
+    const compTakeawayBox = document.getElementById('comp-takeaway-box');
+    const btnCompTo3D = document.getElementById('btn-comp-to-3d');
+
+    function hexFromInt(num) {
+        return '#' + num.toString(16).padStart(6, '0');
+    }
+
+    function renderComparator(animateNow = true) {
+        if (!selectCompValpo || !selectCompBaires) return;
+        const vId = Number(selectCompValpo.value) || 1;
+        const bId = Number(selectCompBaires.value) || 1;
+
+        document.querySelectorAll('.pair-pill').forEach(btn => {
+            btn.classList.toggle('active', vId === bId && Number(btn.dataset.pair) === vId);
+        });
+
+        const v = CORNER_ANALYTICS.valpo[vId];
+        const b = CORNER_ANALYTICS.baires[bId];
+        const colV = hexFromInt(isLightMode ? cornerGeometry[vId].lightColor : cornerGeometry[vId].color);
+        const colB = hexFromInt(isLightMode ? cornerGeometry[bId].lightColor : cornerGeometry[bId].color);
+
+        if (compCardValpo) {
+            compCardValpo.innerHTML = `
+                <div class="csm-big">
+                    <strong id="comp-num-v" style="color:${colV}">${fmtDec(v.flow)} pers/min</strong>
+                    <span>${formatNumber(v.total)} en ${v.min} min</span>
+                </div>
+                <div>${v.note}</div>
+            `;
+        }
+        if (compCardBaires) {
+            compCardBaires.innerHTML = `
+                <div class="csm-big">
+                    <strong id="comp-num-b" style="color:${colB}">${fmtDec(b.flow)} pers/min</strong>
+                    <span>${formatNumber(b.total)} en ${b.min} min</span>
+                </div>
+                <div>${b.note}</div>
+            `;
+        }
+
+        // Firma de onda animada en espejo (con pulsos continuos como en el 3D)
+        if (compMirrorSvg) {
+            const axisCol = isLightMode ? 'rgba(17,17,21,0.22)' : 'rgba(255,255,255,0.22)';
+            const labelCol = isLightMode ? '#444450' : '#bbbbca';
+            const strandsV = Math.max(3, Math.round(v.flow / 4.2));
+            const strandsB = Math.max(3, Math.round(b.flow / 4.2));
+            let paths = `<line x1="18" y1="85" x2="302" y2="85" stroke="${axisCol}" stroke-dasharray="4 4" stroke-width="1.5"/>`;
+            paths += `<text x="22" y="18" fill="${labelCol}" font-size="9" font-weight="800">VALPO ↑ (${fmtDec(v.flow)}/min)</text>`;
+            paths += `<text x="22" y="162" fill="${labelCol}" font-size="9" font-weight="800">BS. AS. ↓ (${fmtDec(b.flow)}/min)</text>`;
+
+            for (let i = 0; i < strandsV; i++) {
+                const peak = 26 + (v.flow / 32) * 42 + (i - strandsV / 2) * 4.2;
+                const wobble = (v.jaywalk / 56) * 18 * ((i % 2 === 0) ? 1 : -1);
+                const d = `M 28 85 C ${105 + wobble} ${85 - peak}, ${215 - wobble} ${85 - peak}, 292 85`;
+                paths += `<path class="comp-arc-v" d="${d}" fill="none" stroke="${colV}" stroke-width="1.6" stroke-opacity="0.32"/>`;
+                paths += `<path class="comp-arc-v svg-wave-pulse delay-${i % 3}" d="${d}" fill="none" stroke="${colV}" stroke-width="2.4" stroke-linecap="round"/>`;
+            }
+            for (let i = 0; i < strandsB; i++) {
+                const peak = 24 + (b.flow / 32) * 42 + (i - strandsB / 2) * 4.2;
+                const wobble = (b.jaywalk / 56) * 18 * ((i % 2 === 0) ? -1 : 1);
+                const d = `M 28 85 C ${105 + wobble} ${85 + peak}, ${215 - wobble} ${85 + peak}, 292 85`;
+                paths += `<path class="comp-arc-b" d="${d}" fill="none" stroke="${colB}" stroke-width="1.6" stroke-opacity="0.32"/>`;
+                paths += `<path class="comp-arc-b svg-wave-pulse delay-${(i + 1) % 3}" d="${d}" fill="none" stroke="${colB}" stroke-width="2.4" stroke-linecap="round"/>`;
+            }
+            paths += `<circle cx="28" cy="85" r="5" fill="${colV}"/><circle cx="292" cy="85" r="5" fill="${colB}"/>`;
+            compMirrorSvg.innerHTML = paths;
+        }
+
+        if (compVerdictBadge) {
+            const ratio = v.flow >= b.flow
+                ? `Valpo +${Math.round(((v.flow - b.flow) / b.flow) * 100)}% ritmo`
+                : `Bs. As. +${Math.round(((b.flow - v.flow) / v.flow) * 100)}% ritmo`;
+            compVerdictBadge.innerText = Math.abs(v.flow - b.flow) < 1.2 ? 'Ritmo casi idéntico' : ratio;
+        }
+
+        if (compButterflyRows) {
+            const metrics = [
+                { name: 'Flujo (personas / min)', vVal: v.flow, bVal: b.flow, max: 32, fmt: x => fmtDec(x) + '/m' },
+                { name: 'Cruza por la calle (%)', vVal: v.jaywalk, bVal: b.jaywalk, max: 60, fmt: x => x + '%' },
+                { name: 'Personas que frenan (%)', vVal: v.pause, bVal: b.pause, max: 30, fmt: x => fmtDec(x) + '%' },
+                { name: 'Tráfico (autos / min)', vVal: v.veh, bVal: b.veh, max: 18, fmt: x => fmtDec(x) + '/m' },
+                { name: 'Espera máx. paradero', vVal: v.waitMax, bVal: b.waitMax, max: 20, fmt: x => x > 0 ? x + ' pers.' : 'Sin paradero' }
+            ];
+
+            compButterflyRows.innerHTML = metrics.map(m => {
+                const wL = Math.min(100, Math.max(3, (m.vVal / m.max) * 100));
+                const wR = Math.min(100, Math.max(3, (m.bVal / m.max) * 100));
+                return `
+                    <div class="bf-row">
+                        <div class="bf-val-left">${m.fmt(m.vVal)}</div>
+                        <div class="bf-track-left"><div class="bf-fill bf-fill-l" style="width:${wL}%; background:${colV}"></div></div>
+                        <div class="bf-metric-name">${m.name}</div>
+                        <div class="bf-track-right"><div class="bf-fill bf-fill-r" style="width:${wR}%; background:${colB}"></div></div>
+                        <div class="bf-val-right">${m.fmt(m.bVal)}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        if (compTakeawayBox) {
+            const fasterCity = v.flow >= b.flow ? `${v.short} (Valparaíso, ${fmtDec(v.flow)}/min)` : `${b.short} (Buenos Aires, ${fmtDec(b.flow)}/min)`;
+            const riskDiff = v.jaywalk - b.jaywalk;
+            const riskPhrase = riskDiff > 8
+                ? `En ${v.short} el cruce fuera del paso de cebra es mucho más alto (${v.jaywalk}% frente a ${b.jaywalk}% en ${b.short}).`
+                : riskDiff < -5
+                    ? `En este cruce específico, ${b.short} supera levemente el cruce informal (${b.jaywalk}% vs ${v.jaywalk}%).`
+                    : `Ambas esquinas muestran una proporción cercana de cruces fuera del paso (${v.jaywalk}% vs ${b.jaywalk}%).`;
+            const pausePhrase = Math.abs(v.pause - b.pause) >= 7
+                ? (b.pause > v.pause
+                    ? ` Además, en Buenos Aires se detiene una proporción mucho mayor de personas (${fmtDec(b.pause)}% vs ${fmtDec(v.pause)}%).`
+                    : ` Además, en Valparaíso frena más gente en la vereda (${fmtDec(v.pause)}% vs ${fmtDec(b.pause)}%).`)
+                : ` La tasa de detención peatonal se mantiene equilibrada entre ambos accesos (${fmtDec(v.pause)}% y ${fmtDec(b.pause)}%).`;
+
+            compTakeawayBox.innerHTML = `<strong>Lectura comparada:</strong> El mayor ritmo de paso lo registra <strong>${fasterCity}</strong>. ${riskPhrase}${pausePhrase}`;
+        }
+
+        // Animaciones GSAP al abrir o cambiar esquinas en el Comparador
+        if (animateNow && typeof gsap !== 'undefined' && currentMainView === 'comparador') {
+            const leftBars = compButterflyRows.querySelectorAll('.bf-fill-l');
+            const rightBars = compButterflyRows.querySelectorAll('.bf-fill-r');
+            gsap.fromTo(leftBars, { scaleX: 0, transformOrigin: 'right center' }, { scaleX: 1, duration: 0.72, stagger: 0.055, ease: 'expo.out' });
+            gsap.fromTo(rightBars, { scaleX: 0, transformOrigin: 'left center' }, { scaleX: 1, duration: 0.72, stagger: 0.055, ease: 'expo.out' });
+
+            const arcs = compMirrorSvg ? compMirrorSvg.querySelectorAll('path') : [];
+            if (arcs.length) {
+                gsap.fromTo(arcs, { opacity: 0, scaleY: 0.25, transformOrigin: '50% 85px' }, { opacity: 1, scaleY: 1, duration: 0.65, stagger: 0.02, ease: 'back.out(1.4)' });
+            }
+
+            const numElV = document.getElementById('comp-num-v');
+            const numElB = document.getElementById('comp-num-b');
+            const counterObj = { v: 0, b: 0 };
+            gsap.to(counterObj, {
+                v: v.flow,
+                b: b.flow,
+                duration: 0.65,
+                ease: 'power2.out',
+                onUpdate: () => {
+                    if (numElV) numElV.innerText = fmtDec(counterObj.v) + ' pers/min';
+                    if (numElB) numElB.innerText = fmtDec(counterObj.b) + ' pers/min';
+                }
+            });
+
+            if (compTakeawayBox) {
+                gsap.fromTo(compTakeawayBox, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power2.out' });
+            }
+        }
+    }
+
+    document.querySelectorAll('.pair-pill').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const p = btn.dataset.pair;
+            if (selectCompValpo) selectCompValpo.value = p;
+            if (selectCompBaires) selectCompBaires.value = p;
+            renderComparator(true);
+        });
+    });
+
+    if (selectCompValpo) selectCompValpo.addEventListener('change', () => renderComparator(true));
+    if (selectCompBaires) selectCompBaires.addEventListener('change', () => renderComparator(true));
+
+    if (btnCompTo3D) {
+        btnCompTo3D.addEventListener('click', (e) => {
+            e.preventDefault();
+            const vId = Number(selectCompValpo ? selectCompValpo.value : 1);
+            const bId = Number(selectCompBaires ? selectCompBaires.value : 1);
+            switchMainView('3d');
+
+            if (vId === bId) {
+                // Par equivalente: encendemos las 6 esquinas en espejo para ver ambos países completos sin duplicar arcos aislados
+                showOppositeSide = true;
+                setExactCornersAndFrictions([1, 2, 3, 4, 5, 6], []);
+                if (territoryMode === 'fusion') switchTerritoryMode('valpo');
+                generateThreads(true);
+                focusCameraOn(cornerGeometry[vId].x, cornerGeometry[vId].z, 'normal');
+            } else {
+                // Dos esquinas distintas: mostramos solo la plaza activa arriba sin duplicar abajo
+                showOppositeSide = false;
+                setExactCornersAndFrictions([vId, bId], []);
+                if (territoryMode === 'fusion') switchTerritoryMode('valpo');
+                generateThreads(true);
+                focusCameraOn(cornerGeometry[vId].x, cornerGeometry[vId].z, 'normal');
+            }
+        });
+    }
+
+    // --- SECCIÓN 03: ESQUINAS ORDENADAS CON EXPLICACIÓN CLARA Y BARRAS ANIMADAS ---
+    const radCornersGrid = document.getElementById('rad-corners-grid');
+    const radRankingExplainer = document.getElementById('rad-ranking-explainer');
+    const btnRadBack3D = document.getElementById('btn-rad-back-3d');
+    let radCityFilter = 'all';
+    let radSortBy = 'flow';
+
+    function renderRadiografia(animateCards = true) {
+        if (!radCornersGrid) return;
+        let items = [];
+        if (radCityFilter === 'all' || radCityFilter === 'valpo') {
+            items = items.concat(Object.values(CORNER_ANALYTICS.valpo));
+        }
+        if (radCityFilter === 'all' || radCityFilter === 'baires') {
+            items = items.concat(Object.values(CORNER_ANALYTICS.baires));
+        }
+
+        const sortMeta = {
+            flow: {
+                key: 'flow',
+                max: 31.5,
+                label: 'Personas por minuto',
+                posTag: 'EN FLUJO / MIN',
+                fmt: v => fmtDec(v) + ' pers/min',
+                explain: (top) => `<strong>¿Cómo leer este orden?</strong> Las tarjetas están ordenadas de mayor a menor según <strong>cuántas personas pasan cada minuto</strong>. Por eso el <strong>1° lugar</strong> lo ocupa <strong>${top.short} (${top.cityLabel})</strong> con <strong>${fmtDec(top.flow)} personas/min</strong>, seguida en 2° y 3° lugar por las esquinas que le siguen en ritmo.`
+            },
+            jaywalk: {
+                key: 'jaywalk',
+                max: 58,
+                label: 'Cruza fuera del paso',
+                posTag: 'EN CRUCE POR CALLE',
+                fmt: v => v + '% por calle',
+                explain: (top) => `<strong>¿Cómo leer este orden?</strong> Las tarjetas están ordenadas de mayor a menor según el <strong>porcentaje de personas que cruza fuera del paso de cebra</strong>. El <strong>1° lugar</strong> es <strong>${top.short} (${top.cityLabel})</strong> porque allí el <strong>${top.jaywalk}%</strong> atraviesa directo por la calzada.`
+            },
+            pause: {
+                key: 'pause',
+                max: 28,
+                label: 'Personas que se detienen',
+                posTag: 'EN DETENCIÓN',
+                fmt: v => fmtDec(v) + '% se detiene',
+                explain: (top) => `<strong>¿Cómo leer este orden?</strong> Las tarjetas están ordenadas de mayor a menor según <strong>qué porcentaje de caminantes frena o espera</strong> en la esquina. El <strong>1° lugar</strong> lo tiene <strong>${top.short} (${top.cityLabel})</strong> con un <strong>${fmtDec(top.pause)}% de detención</strong>.`
+            },
+            vehicles: {
+                key: 'veh',
+                max: 18,
+                label: 'Tráfico de vehículos',
+                posTag: 'EN TRÁFICO',
+                fmt: v => fmtDec(v) + ' autos/min',
+                explain: (top) => `<strong>¿Cómo leer este orden?</strong> Las tarjetas están ordenadas de mayor a menor según <strong>cuántos autos, colectivos o micros pasan por minuto</strong>. El <strong>1° lugar</strong> es <strong>${top.short} (${top.cityLabel})</strong> con <strong>${fmtDec(top.veh)} vehículos/min</strong>.`
+            }
+        }[radSortBy];
+
+        items.sort((a, b) => b[sortMeta.key] - a[sortMeta.key]);
+
+        if (radRankingExplainer && items.length > 0) {
+            radRankingExplainer.innerHTML = sortMeta.explain(items[0]);
+        }
+
+        radCornersGrid.innerHTML = items.map((item, idx) => {
+            const colHex = hexFromInt(isLightMode ? cornerGeometry[item.id].lightColor : cornerGeometry[item.id].color);
+            const pct = Math.min(100, Math.max(5, (item[sortMeta.key] / sortMeta.max) * 100));
+            const rankText = idx === 0 ? `1° LUGAR ${sortMeta.posTag}` : `${idx + 1}° LUGAR`;
+            return `
+                <article class="rad-card" style="border-top-color:${colHex}">
+                    <div class="rc-top">
+                        <span class="rc-rank ${idx === 0 ? 'is-first' : ''}">${rankText}</span>
+                        <span class="rc-city-badge ${item.city === 'baires' ? 'is-ar' : ''}">${item.cityLabel}</span>
+                    </div>
+                    <h4 class="rc-title">${item.rankTitle}</h4>
+                    <div class="rc-primary-bar">
+                        <div class="rc-primary-val">
+                            <span>${sortMeta.label}</span>
+                            <span style="color:${colHex}">${sortMeta.fmt(item[sortMeta.key])}</span>
+                        </div>
+                        <div class="rc-bar-bg">
+                            <div class="rc-bar-fill" style="width:${pct}%; background:${colHex}"></div>
+                        </div>
+                    </div>
+                    <div class="rc-mini-stats">
+                        <div><strong>${fmtDec(item.flow)}/m</strong><span>Peatones</span></div>
+                        <div><strong>${item.jaywalk}%</strong><span>Cruce calle</span></div>
+                        <div><strong>${fmtDec(item.pause)}%</strong><span>Pausa</span></div>
+                    </div>
+                    <div class="rc-foot">
+                        <span class="rc-sample">${formatNumber(item.total)} pers. (${item.min} min)</span>
+                        <button class="rc-jump-btn" data-jump-city="${item.city}" data-jump-corner="${item.id}">Enfocar 3D ↗</button>
+                    </div>
+                </article>
+            `;
+        }).join('');
+
+        if (animateCards && typeof gsap !== 'undefined' && currentMainView === 'radiografia') {
+            const cards = radCornersGrid.querySelectorAll('.rad-card');
+            const fills = radCornersGrid.querySelectorAll('.rc-bar-fill');
+            gsap.fromTo(cards, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.38, stagger: 0.03, ease: 'power2.out' });
+            gsap.fromTo(fills, { scaleX: 0, transformOrigin: 'left center' }, { scaleX: 1, duration: 0.72, stagger: 0.03, ease: 'expo.out' });
+        }
+
+        radCornersGrid.querySelectorAll('.rc-jump-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                const targetCity = btn.dataset.jumpCity;
+                const cId = Number(btn.dataset.jumpCorner);
+                switchMainView('3d');
+                showOppositeSide = false;
+                setExactCornersAndFrictions([1, 2, 3, 4, 5, 6], []);
+                if (territoryMode !== targetCity) {
+                    switchTerritoryMode(targetCity);
+                }
+                generateThreads(true);
+                focusCameraOn(cornerGeometry[cId].x, cornerGeometry[cId].z, 'normal');
+            });
+        });
+    }
+
+    document.querySelectorAll('.rad-chip').forEach(chip => {
+        chip.addEventListener('click', (e) => {
+            e.preventDefault();
+            radCityFilter = chip.dataset.radCity;
+            document.querySelectorAll('.rad-chip').forEach(c => c.classList.toggle('active', c === chip));
+            renderRadiografia(true);
+        });
+    });
+
+    document.querySelectorAll('.rad-sort').forEach(sBtn => {
+        sBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            radSortBy = sBtn.dataset.radSort;
+            document.querySelectorAll('.rad-sort').forEach(s => s.classList.toggle('active', s === sBtn));
+            renderRadiografia(true);
+        });
+    });
+
+    if (btnRadBack3D) {
+        btnRadBack3D.addEventListener('click', (e) => {
+            e.preventDefault();
+            switchMainView('3d');
+        });
+    }
+
+    // Re-animar barras de encuestas al hacer scroll hasta el bloque inferior de la Sección 03
+    const surveyBlockEl = document.querySelector('.rad-surveys-block');
+    if (surveyBlockEl && typeof IntersectionObserver !== 'undefined') {
+        const obs = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting && currentMainView === 'radiografia') {
+                    animateSurveyBars();
+                }
+            });
+        }, { root: sectionRadiografia, threshold: 0.18 });
+        obs.observe(surveyBlockEl);
+    }
+
+    renderComparator(false);
+    renderRadiografia(false);
+    syncResetButtonVisibility();
 
     const mobileMenuBtn = document.getElementById('mobile-menu-btn');
     const sidebar = document.getElementById('sidebar');

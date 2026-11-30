@@ -31,7 +31,7 @@
             <span class="fp-badge">PASO PREVIO</span>
             <button id="btn-close-fusion-popup" class="fp-close" aria-label="Cerrar aviso">✕</button>
         </div>
-        <p>Activa primero la opción <strong>«Ver ambos recorridos»</strong> para visualizar los dos países (arriba y abajo) y poder activar la <strong>Fusión</strong>.</p>
+        <p>Activa primero el botón <strong>«Ver ambos»</strong> (con las 6 esquinas encendidas) para visualizar los dos países arriba y abajo y poder activar la <strong>Fusión</strong>.</p>
     </div>
 
     <!-- POP-UP EXPLICATIVO DE ONDAS Y ALTURAS (Se abre la 1ª vez al explorar y se puede reabrir) -->
@@ -75,16 +75,18 @@
             <!-- BOTÓN DEL MAPA ARRIBA (ENCENDIDO AL INICIO Y MUY ACCESIBLE) -->
             <button id="btn-concreto" class="btn-concreto">OCULTAR MAPA Y CALLES</button>
 
-            <!-- ORIENTACIÓN DE CÁMARA (GIRO 180°) Y FUSIÓN -->
+            <!-- ORIENTACIÓN DE CÁMARA (GIRO 180°), VER AMBOS Y BOTÓN DESTACADO DE FUSIÓN -->
             <div class="filter-title">Ciudad en Pantalla</div>
-            <div class="territory-switcher" role="group" aria-label="Elegir ciudad o fusionar">
+            <div class="territory-switcher" role="group" aria-label="Elegir ciudad o ver ambos recorridos">
                 <button class="territory-btn active" data-territory="valpo">Valparaíso ↻</button>
                 <button class="territory-btn" data-territory="baires">Bs. As. ↻</button>
-                <button class="territory-btn locked" data-territory="fusion">Fusión ⊕</button>
+                <button id="btn-mirror-side" class="btn-mirror-inline" aria-label="Activar o desactivar vista de ambos recorridos a la vez">
+                    <span id="mirror-text">Ver ambos</span>
+                    <span id="mirror-dot" class="mirror-dot"></span>
+                </button>
             </div>
-            <button id="btn-mirror-side" class="btn-mirror-side" aria-label="Activar o desactivar vista de ambos recorridos a la vez">
-                <span id="mirror-text">Ver ambos recorridos: No</span>
-                <span id="mirror-dot" class="mirror-dot"></span>
+            <button class="territory-btn btn-fusion-main locked" data-territory="fusion" aria-label="Activar modo Fusión de ambos países">
+                <span id="fusion-btn-text">⊕ Fusión: Unir Ambos Países</span>
             </button>
 
             <!-- 1. DIFICULTADES AL CAMINAR ARRIBA DE TODO COMO FUNCIÓN PRINCIPAL -->
@@ -115,8 +117,8 @@
             </button>
         </div>
 
-        <!-- RESUMEN CORTO ABAJO A LA DERECHA -->
-        <div class="leyenda-instruccion">
+        <!-- RESUMEN CORTO ABAJO A LA DERECHA (FORMATO LIMPIO ORIGINAL) -->
+        <div id="live-insight-card" class="leyenda-instruccion">
             <h2 id="leyenda-title">PLAZA SOTOMAYOR · VALPARAÍSO</h2>
             <p id="leyenda-desc">12.299 personas contadas • Pasa el cursor sobre cualquier onda.</p>
         </div>
@@ -127,11 +129,231 @@
         </div>
 
         <button id="skip-intro" class="skip-intro-btn" aria-label="Saltar introducción">Saltar intro →</button>
-        <button id="btn-open-guide" class="guide-reopen-btn hidden" aria-label="Ver cómo leer las ondas y alturas">? Cómo leer las ondas</button>
+
+        <!-- ACCIONES RÁPIDAS ARRIBA A LA DERECHA (Aparecen al terminar la intro) -->
+        <div id="viz-top-bar" class="viz-top-actions-fixed hidden">
+            <button id="btn-reset-view" class="reset-view-btn hidden" aria-label="Restablecer vista y filtros">↺ Restablecer</button>
+            <button id="btn-open-guide" class="guide-reopen-btn" aria-label="Ver cómo leer las ondas y alturas">? Cómo leer las ondas</button>
+        </div>
 
         <button id="mobile-menu-btn" class="mobile-menu-btn" aria-label="Abrir controles">Menú</button>
 
-        <a href="landing.html" class="scroll-down">Conocer el Proyecto y Cómo Funciona →</a>
+        <!-- NAVEGACIÓN DE SECCIONES ABAJO A LA IZQUIERDA (Donde estaba Hallazgos) -->
+        <nav id="viz-bottom-nav" class="viz-bottom-nav hidden" aria-label="Secciones de la visualización">
+            <div class="viz-tabs" role="tablist">
+                <button class="viz-tab active" data-view="3d" role="tab" aria-selected="true">01 · Tejido 3D</button>
+                <button class="viz-tab" data-view="comparador" role="tab" aria-selected="false">02 · Comparador</button>
+                <button class="viz-tab" data-view="radiografia" role="tab" aria-selected="false">03 · Esquinas y Encuestas</button>
+            </div>
+        </nav>
+
+        <a id="landing-link-bottom" href="landing.html" class="scroll-down">Conocer el Proyecto y Cómo Funciona →</a>
+
+        <!-- =====================================================================
+             SECCIÓN 02: COMPARADOR CARA A CARA (VALPARAÍSO VS. BUENOS AIRES)
+             ===================================================================== -->
+        <section id="section-comparador" class="viz-panel-view hidden" aria-label="Comparador cara a cara entre esquinas de Valparaíso y Buenos Aires">
+            <div class="vp-scroll-inner">
+                <header class="vp-header">
+                    <div>
+                        <span class="vp-kicker">SECCIÓN 02 • COMPARACIÓN SIMÉTRICA POR ESQUINA</span>
+                        <h2>Dos Plazas Frente a Frente</h2>
+                        <p class="vp-lead">Compara cualquier esquina de <strong>Plaza Sotomayor (539 min medidos)</strong> con su par o cualquier acceso de <strong>Plaza de Mayo (239 min medidos)</strong> usando tasas por minuto y porcentajes para una lectura justa.</p>
+                    </div>
+                    <button id="btn-comp-to-3d" class="vp-action-btn">Ver este par en el Tejido 3D ↗</button>
+                </header>
+
+                <!-- Pares homólogos rápidos -->
+                <div class="pair-presets" role="group" aria-label="Pares de esquinas equivalentes">
+                    <button class="pair-pill active" data-pair="1">Par 1 · Blanco ↔ Balcarce</button>
+                    <button class="pair-pill" data-pair="2">Par 2 · Metro ↔ B. Nación</button>
+                    <button class="pair-pill" data-pair="3">Par 3 · Cochrane N. ↔ Reconquista</button>
+                    <button class="pair-pill" data-pair="4">Par 4 · Cochrane S. ↔ Defensa</button>
+                    <button class="pair-pill" data-pair="5">Par 5 · Prat ↔ Bolívar</button>
+                    <button class="pair-pill" data-pair="6">Par 6 · Armada ↔ Catedral</button>
+                </div>
+
+                <!-- Selectores libres A vs B + Firma de onda en espejo -->
+                <div class="comp-arena">
+                    <div class="comp-side comp-valpo">
+                        <span class="comp-country-tag">CHILE • HEMISFERIO SUPERIOR ↑</span>
+                        <label for="select-comp-valpo" class="sr-only">Esquina de Valparaíso</label>
+                        <select id="select-comp-valpo" class="comp-select">
+                            <option value="1">1. Calle Blanco (Paraderos)</option>
+                            <option value="2">2. Salida Metro Puerto</option>
+                            <option value="3">3. Cochrane Norte (Locales)</option>
+                            <option value="4">4. Cochrane Sur (Cruce)</option>
+                            <option value="5">5. Calle Prat (Bancos)</option>
+                            <option value="6">6. Edificio Armada</option>
+                        </select>
+                        <div id="comp-card-valpo" class="comp-summary-meta"></div>
+                    </div>
+
+                    <div class="comp-wave-preview">
+                        <span class="cwp-label">Firma de onda en espejo</span>
+                        <svg id="comp-mirror-svg" viewBox="0 0 320 170" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+                        <span id="comp-verdict-badge" class="cwp-badge">Comparación activa</span>
+                    </div>
+
+                    <div class="comp-side comp-baires">
+                        <span class="comp-country-tag">ARGENTINA • HEMISFERIO INFERIOR ↓</span>
+                        <label for="select-comp-baires" class="sr-only">Esquina de Buenos Aires</label>
+                        <select id="select-comp-baires" class="comp-select">
+                            <option value="1">1. Calle Balcarce (Casa Rosada)</option>
+                            <option value="2">2. Banco Nación (Paraderos)</option>
+                            <option value="3">3. Calle Reconquista (Oficinas)</option>
+                            <option value="4">4. Calle Defensa (Sur)</option>
+                            <option value="5">5. Calle Bolívar (Cabildo)</option>
+                            <option value="6">6. Catedral y Salida Subte</option>
+                        </select>
+                        <div id="comp-card-baires" class="comp-summary-meta"></div>
+                    </div>
+                </div>
+
+                <!-- Gráfico mariposa de 5 variables -->
+                <div id="comp-butterfly-rows" class="comp-butterfly"></div>
+
+                <!-- Conclusión interpretativa dinámica del par -->
+                <div id="comp-takeaway-box" class="comp-takeaway"></div>
+            </div>
+        </section>
+
+        <!-- =====================================================================
+             SECCIÓN 03: ESQUINAS Y ENCUESTAS (DATOS ORDENADOS Y PERCEPCIÓN)
+             ===================================================================== -->
+        <section id="section-radiografia" class="viz-panel-view hidden" aria-label="Comparación de las 12 esquinas y resultados de las 136 encuestas">
+            <div class="vp-scroll-inner">
+                <header class="vp-header">
+                    <div>
+                        <span class="vp-kicker">SECCIÓN 03 • LAS 12 ESQUINAS ORDENADAS Y OPINIÓN EN CALLE</span>
+                        <h2>Datos por Esquina y Lo que Siente la Gente</h2>
+                        <p class="vp-lead">Ordena las 12 esquinas de mayor a menor según cada comportamiento medido (<strong>15.938 personas en 778 min</strong>) y compáralo con lo que respondieron los peatones en las <strong>136 encuestas</strong>.</p>
+                    </div>
+                    <button id="btn-rad-back-3d" class="vp-action-btn">← Volver al Tejido 3D</button>
+                </header>
+
+                <!-- Controles de filtro y ordenamiento de las 12 esquinas -->
+                <div class="rad-controls">
+                    <div class="rad-filter-group" role="group" aria-label="Filtrar por ciudad">
+                        <span class="rad-ctrl-lbl">Plazas a comparar:</span>
+                        <button class="rad-chip active" data-rad-city="all">Ambas Plazas (12)</button>
+                        <button class="rad-chip" data-rad-city="valpo">Solo Valparaíso (6)</button>
+                        <button class="rad-chip" data-rad-city="baires">Solo Buenos Aires (6)</button>
+                    </div>
+                    <div class="rad-filter-group" role="group" aria-label="Ordenar esquinas de mayor a menor">
+                        <span class="rad-ctrl-lbl">Ordenar de mayor a menor por:</span>
+                        <button class="rad-sort active" data-rad-sort="flow">Personas por min</button>
+                        <button class="rad-sort" data-rad-sort="jaywalk">Cruce fuera del paso (%)</button>
+                        <button class="rad-sort" data-rad-sort="pause">Gente que se detiene (%)</button>
+                        <button class="rad-sort" data-rad-sort="vehicles">Autos por min</button>
+                    </div>
+                </div>
+
+                <!-- Explicación clara y dinámica de por qué el 1° lugar está primero -->
+                <div id="rad-ranking-explainer" class="rad-ranking-explainer"></div>
+
+                <!-- Grilla dinámica de las 12 esquinas -->
+                <div id="rad-corners-grid" class="rad-corners-grid"></div>
+
+                <!-- Bloque de percepción ciudadana: 136 encuestas -->
+                <div class="rad-surveys-block">
+                    <div class="rad-surveys-head">
+                        <span class="vp-kicker">LO MEDIDO VS. LO SENTIDO • 136 ENCUESTAS EN TERRENO</span>
+                        <h3>¿Por qué Plaza de Mayo se siente casi el doble de cómoda con igual tráfico vehicular?</h3>
+                        <p>Ambas plazas registran picos casi idénticos de flujo vehicular en sus bordes más tensos (<strong>16,0 autos/min</strong> en Blanco y <strong>16,8 autos/min</strong> en Bolívar). Sin embargo, la morfología continua de Plaza de Mayo cambia radicalmente la experiencia peatonal:</p>
+                    </div>
+
+                    <div class="rad-survey-kpis">
+                        <div class="rsk-card">
+                            <span class="rsk-title">Se siente cómodo o muy cómodo</span>
+                            <div class="rsk-dual">
+                                <div><strong class="val-cl">47%</strong><span>Valparaíso (96 enc.)</span></div>
+                                <div class="rsk-vs">vs</div>
+                                <div><strong class="val-ar">85%</strong><span>Buenos Aires (40 enc.)</span></div>
+                            </div>
+                            <div class="rsk-bar-track"><div class="rsk-bar-cl" style="width:47%"></div><div class="rsk-bar-ar" style="width:85%"></div></div>
+                        </div>
+
+                        <div class="rsk-card">
+                            <span class="rsk-title">Camina «sin ninguna dificultad»</span>
+                            <div class="rsk-dual">
+                                <div><strong class="val-cl">12,5%</strong><span>12 de 96 en Sotomayor</span></div>
+                                <div class="rsk-vs">vs</div>
+                                <div><strong class="val-ar">45,0%</strong><span>18 de 40 en P. de Mayo</span></div>
+                            </div>
+                            <div class="rsk-bar-track"><div class="rsk-bar-cl" style="width:12.5%"></div><div class="rsk-bar-ar" style="width:45%"></div></div>
+                        </div>
+
+                        <div class="rsk-card">
+                            <span class="rsk-title">Nota media de seguridad (1 a 5)</span>
+                            <div class="rsk-dual">
+                                <div><strong class="val-cl">3,0</strong><span>Percepción neutra-tensa</span></div>
+                                <div class="rsk-vs">vs</div>
+                                <div><strong class="val-ar">3,7</strong><span>Percepción segura</span></div>
+                            </div>
+                            <div class="rsk-bar-track"><div class="rsk-bar-cl" style="width:60%"></div><div class="rsk-bar-ar" style="width:74.6%"></div></div>
+                        </div>
+                    </div>
+
+                    <!-- Desglose de motivos y perfiles -->
+                    <div class="rad-survey-columns">
+                        <div class="rsc-box">
+                            <h4>¿A qué van las personas a cada plaza?</h4>
+                            <p class="rsc-sub">Plaza Sotomayor opera como <strong>intercambiador funcional</strong>; Plaza de Mayo como <strong>explanada cívica y turística</strong>.</p>
+                            <div class="rsc-bars">
+                                <div class="rsc-row">
+                                    <div class="rsc-lbl"><span>Turismo y paseo</span><span>25% Chile · <strong>50% Arg.</strong></span></div>
+                                    <div class="rsc-dual-track"><i class="b-cl" style="width:25%"></i><i class="b-ar" style="width:50%"></i></div>
+                                </div>
+                                <div class="rsc-row">
+                                    <div class="rsc-lbl"><span>Trabajo y trámites</span><span><strong>27% Chile</strong> · 28% Arg.</span></div>
+                                    <div class="rsc-dual-track"><i class="b-cl" style="width:27%"></i><i class="b-ar" style="width:27.5%"></i></div>
+                                </div>
+                                <div class="rsc-row">
+                                    <div class="rsc-lbl"><span>Solo tránsito de paso</span><span><strong>24% Chile</strong> · 8% Arg.</span></div>
+                                    <div class="rsc-dual-track"><i class="b-cl" style="width:24%"></i><i class="b-ar" style="width:7.5%"></i></div>
+                                </div>
+                                <div class="rsc-row">
+                                    <div class="rsc-lbl"><span>Esperar transporte o alguien</span><span><strong>18% Chile</strong> · 10% Arg.</span></div>
+                                    <div class="rsc-dual-track"><i class="b-cl" style="width:17.7%"></i><i class="b-ar" style="width:10%"></i></div>
+                                </div>
+                                <div class="rsc-row">
+                                    <div class="rsc-lbl"><span>Comercio</span><span>6% Chile · 5% Arg.</span></div>
+                                    <div class="rsc-dual-track"><i class="b-cl" style="width:6.3%"></i><i class="b-ar" style="width:5%"></i></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="rsc-box">
+                            <h4>Principales barreras señaladas al caminar</h4>
+                            <p class="rsc-sub">Porcentaje de menciones sobre las encuestas de cada ciudad (múltiple elección).</p>
+                            <div class="rsc-bars">
+                                <div class="rsc-row">
+                                    <div class="rsc-lbl"><span>Tránsito de vehículos</span><span><strong>26% Chile</strong> · 13% Arg.</span></div>
+                                    <div class="rsc-dual-track"><i class="b-cl" style="width:26%"></i><i class="b-ar" style="width:12.5%"></i></div>
+                                </div>
+                                <div class="rsc-row">
+                                    <div class="rsc-lbl"><span>Falta de señalización / orientación</span><span><strong>17% Chile</strong> · 3% Arg.</span></div>
+                                    <div class="rsc-dual-track"><i class="b-cl" style="width:16.7%"></i><i class="b-ar" style="width:2.5%"></i></div>
+                                </div>
+                                <div class="rsc-row">
+                                    <div class="rsc-lbl"><span>Personas aglomeradas en veredas</span><span><strong>14% Chile</strong> · 10% Arg.</span></div>
+                                    <div class="rsc-dual-track"><i class="b-cl" style="width:13.5%"></i><i class="b-ar" style="width:10%"></i></div>
+                                </div>
+                                <div class="rsc-row">
+                                    <div class="rsc-lbl"><span>Dificultad para cruzar las calles</span><span>13% Chile · <strong>15% Arg.</strong></span></div>
+                                    <div class="rsc-dual-track"><i class="b-cl" style="width:12.5%"></i><i class="b-ar" style="width:15%"></i></div>
+                                </div>
+                                <div class="rsc-row">
+                                    <div class="rsc-lbl"><span>Falta de espacio en vereda</span><span><strong>11% Chile</strong> · rejas puntuales Arg.</span></div>
+                                    <div class="rsc-dual-track"><i class="b-cl" style="width:11.5%"></i><i class="b-ar" style="width:5%"></i></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
 
         <div id="canvas-container"></div>
     </header>
