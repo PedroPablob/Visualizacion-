@@ -77,7 +77,7 @@
         .nav-links {
             display: flex;
             align-items: center;
-            gap: 24px;
+            gap: 18px;
             flex-wrap: wrap;
         }
 
@@ -650,10 +650,176 @@
             border-color: var(--c-e1);
         }
 
+        /* LÍNEA DE TIEMPO EDITORIAL ABIERTA: CÓMO PARTIÓ EL PROYECTO */
+        .origin-steps {
+            margin: 26px 0 34px 0;
+        }
+
+        .origin-step {
+            display: grid;
+            grid-template-columns: 132px 1fr;
+            gap: 24px;
+            padding: 26px 0;
+            border-top: 1px solid var(--rule);
+            align-items: baseline;
+        }
+
+        .origin-step:last-child {
+            border-bottom: 1px solid var(--rule);
+        }
+
+        .origin-meta {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .origin-roman {
+            font-family: 'Lora', serif;
+            font-style: italic;
+            font-size: 1.25em;
+            color: var(--c-e1);
+            line-height: 1.1;
+        }
+
+        .origin-date {
+            font-size: 0.68em;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 1.3px;
+            color: var(--text-muted);
+            line-height: 1.4;
+        }
+
+        .origin-content h4 {
+            font-size: 0.95em;
+            font-weight: 900;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            margin: 0 0 8px 0;
+            color: var(--text-main);
+        }
+
+        .origin-content p {
+            font-size: 0.95em !important;
+            line-height: 1.75 !important;
+            margin: 0 !important;
+            text-align: left !important;
+        }
+
+        /* LISTADO ABIERTO DE DATOS, PLANILLAS DE DRIVE Y BITÁCORAS */
+        .data-ledger {
+            margin-top: 22px;
+        }
+
+        .data-row {
+            display: grid;
+            grid-template-columns: 44px 1fr auto;
+            gap: 20px;
+            padding: 22px 0;
+            border-top: 1px solid var(--rule);
+            align-items: baseline;
+        }
+
+        .data-row:last-child {
+            border-bottom: 1px solid var(--rule);
+        }
+
+        .data-idx {
+            font-family: 'Lora', serif;
+            font-style: italic;
+            font-size: 1.2em;
+            color: var(--text-muted);
+        }
+
+        .data-desc strong {
+            display: block;
+            font-size: 0.92em;
+            font-weight: 900;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-main);
+            margin-bottom: 5px;
+        }
+
+        .data-desc span {
+            display: block;
+            font-size: 0.88em;
+            line-height: 1.62;
+            color: var(--text-body);
+        }
+
+        .data-links {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 14px;
+            justify-content: flex-end;
+            align-items: center;
+        }
+
+        .data-links a {
+            font-size: 0.72em;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 1.1px;
+            color: var(--text-main);
+            text-decoration: none;
+            border-bottom: 1.5px solid rgba(22, 22, 26, 0.35);
+            padding-bottom: 2px;
+            white-space: nowrap;
+            transition: color 0.2s ease, border-color 0.2s ease;
+        }
+
+        .data-links a:hover {
+            color: var(--c-e1);
+            border-color: var(--c-e1);
+        }
+
+        .data-links a.link-ar {
+            color: var(--c-e1);
+            border-color: rgba(39, 162, 185, 0.45);
+        }
+
+        .data-links a.link-ar:hover {
+            color: var(--text-main);
+            border-color: var(--text-main);
+        }
+
+        /* CRÉDITOS ABIERTOS DEL PROCESO Y LEVANTAMIENTO */
+        .credits-strip {
+            display: grid;
+            grid-template-columns: 1fr 1.35fr;
+            gap: 40px;
+            margin-top: 40px;
+            padding-top: 28px;
+        }
+
+        .credit-col h4 {
+            font-size: 0.74em;
+            font-weight: 900;
+            text-transform: uppercase;
+            letter-spacing: 1.4px;
+            color: var(--text-muted);
+            margin: 0 0 8px 0;
+        }
+
+        .credit-col p {
+            font-size: 0.88em !important;
+            line-height: 1.7 !important;
+            text-align: left !important;
+            margin: 0 !important;
+            color: var(--text-body);
+        }
+
         @media (max-width: 860px) {
             .open-metrics { grid-template-columns: repeat(2, 1fr); }
             .chapter { grid-template-columns: 1fr; gap: 24px; padding: 56px 0; }
             .chapter-index { position: static; }
+            .origin-step { grid-template-columns: 1fr; gap: 8px; }
+            .origin-meta { flex-direction: row; align-items: baseline; gap: 10px; }
+            .data-row { grid-template-columns: 36px 1fr; gap: 12px; }
+            .data-links { grid-column: 2; justify-content: flex-start; margin-top: 4px; }
+            .credits-strip { grid-template-columns: 1fr; gap: 22px; }
             .topography-stream, .relations-open, .anatomy-legend-grid { grid-template-columns: 1fr; gap: 24px; }
             .eb-row { grid-template-columns: 66px 1fr 125px 1fr 66px; gap: 6px; }
             .footer-meta { text-align: left; }
@@ -667,11 +833,13 @@
         <div class="nav-wrap">
             <a href="index.html" class="nav-brand">Urdimbre Peatonal</a>
             <nav class="nav-links">
-                <a href="#origen">Qué es</a>
+                <a href="#como-partio">Cómo Partió</a>
+                <a href="#ondas">Qué es</a>
                 <a href="#interaccion">Cómo Usar</a>
                 <a href="#fricciones">Obstáculos</a>
                 <a href="#valparaiso">Valparaíso</a>
-                <a href="#argentina">Buenos Aires y Fusión</a>
+                <a href="#argentina">Buenos Aires</a>
+                <a href="#datos">Datos y Tablas</a>
                 <a href="index.html" class="return-link">← Volver a la Visualización</a>
             </nav>
         </div>
@@ -714,10 +882,184 @@
                 </div>
             </div>
 
-            <!-- CAPÍTULO 01: QUÉ ES Y POR QUÉ SE REPRESENTA CON ONDAS -->
-            <section id="origen" class="chapter">
+            <!-- CAPÍTULO 01: CÓMO PARTIÓ EL PROYECTO -->
+            <section id="como-partio" class="chapter">
                 <div class="chapter-index">
-                    <span class="chapter-num">01 — QUÉ ES EL PROYECTO</span>
+                    <span class="chapter-num">01 — CÓMO PARTIÓ</span>
+                    <h2>De Observar la Calle a Tejer las Ondas</h2>
+                    <p>Cómo nació la pregunta en terreno, cómo medimos dos ciudades puerto y por qué dimos el salto al 3D.</p>
+                </div>
+
+                <div class="chapter-body">
+                    <h3>Una pregunta nacida a pie de esquina</h3>
+                    <p>
+                        Este trabajo partió en el <strong>Taller de Diseño de Servicios 2026 (e[ad] PUCV)</strong> con una pregunta concreta frente al espacio público: <strong>¿cómo cambian nuestros pasos cuando el transporte público, los autos y el comercio se cruzan en una misma plaza?</strong> Antes de abrir cualquier planilla o escribir una línea de código, salimos a recorrer el Barrio Puerto y <strong>Plaza Sotomayor en Valparaíso</strong> libreta en mano para observar qué hacía realmente la gente al caminar, esperar y cruzar.
+                    </p>
+                    <p>
+                        Lo que comenzó como apuntes dibujados en terreno se transformó paso a paso en un método común para medir <strong>6 esquinas con los mismos 6 colores</strong> tanto en Chile como en Argentina, hasta llegar a la visualización tridimensional que hoy recorres en pantalla:
+                    </p>
+
+                    <div class="origin-steps">
+                        <div class="origin-step">
+                            <div class="origin-meta">
+                                <span class="origin-roman">Etapa I</span>
+                                <span class="origin-date">Octubre · Valparaíso</span>
+                            </div>
+                            <div class="origin-content">
+                                <h4>20 croquis en terreno y 6 esquinas con color propio</h4>
+                                <p>
+                                    En la primera salida dibujamos <strong>20 croquis de observación</strong>: personas refugiándose del viento en la sombra de los edificios mientras miraban si venía la micro, grupos saliendo de Estación Puerto, oficinistas apurados por Calle Prat y turistas deteniéndose frente al Monumento. A partir de esos hallazgos dividimos el perímetro en <strong>6 esquinas clave</strong> y le dimos a cada una un color fijo (celeste, amarillo, rosado, verde, azul y rojo).
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="origin-step">
+                            <div class="origin-meta">
+                                <span class="origin-roman">Etapa II</span>
+                                <span class="origin-date">Conteos y Encuestas</span>
+                            </div>
+                            <div class="origin-content">
+                                <h4>Bloques de 10 minutos (minuto a minuto) y 96 encuestas</h4>
+                                <p>
+                                    Volvimos a las 6 esquinas en jornadas sistemáticas de <strong>10 minutos por bloque</strong>, registrando una fila por cada minuto en tres planillas paralelas: cuánta gente caminaba o se detenía, cuántas micros paraban y cuántas personas esperaban, y cuántos vehículos pasaban frente a quiénes cruzaban por el paso de cebra o por mitad de la calle. Para entender también cómo se sentía ese cruce, encuestamos a <strong>96 personas</strong> en la plaza y contrastamos sus respuestas con el Censo 2024 y datos de transporte del Gran Valparaíso.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="origin-step">
+                            <div class="origin-meta">
+                                <span class="origin-roman">Etapa III</span>
+                                <span class="origin-date">17–23 Nov · Travesía</span>
+                            </div>
+                            <div class="origin-content">
+                                <h4>El tablero de micas transparentes y el viaje a Plaza de Mayo</h4>
+                                <p>
+                                    Los conteos decían cuánta gente pasaba, pero no dibujaban sus atajos reales. Por eso fabricamos un <strong>tablero portátil con 6 láminas transparentes de mica</strong>, plumones Posca de los 6 colores y <strong>5 stickers de dificultades</strong> para que los propios transeúntes trazaran su camino. Tras comparar cuatro plazas de Buenos Aires (Plaza de Mayo, Retiro, Paseo Colón y Plaza Lavalle), llevamos el mismo método y el tablero en atril a <strong>Plaza de Mayo</strong>, sumando nuevos conteos, <strong>40 encuestas</strong> y una placa con código QR instalada junto a la salida del Subte.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="origin-step">
+                            <div class="origin-meta">
+                                <span class="origin-roman">Etapa IV</span>
+                                <span class="origin-date">Desarrollo 3D</span>
+                            </div>
+                            <div class="origin-content">
+                                <h4>El límite físico del plástico y el nacimiento de Urdimbre Peatonal</h4>
+                                <p>
+                                    Al apilar las 6 láminas transparentes rayadas en terreno (<strong>49 rutas y 60 stickers en Valparaíso; 47 rutas y 29 stickers en Buenos Aires</strong>), apareció un límite claro: tantas líneas superpuestas sobre el plástico impedían aislar dos esquinas, separar un obstáculo específico o comparar cara a cara ambos países. <strong>De esa necesidad nació <em>Urdimbre Peatonal</em>:</strong> despegar esos trazos planos hacia un espacio 3D interactivo donde cada recorrido cobra altura, respira según los datos reales y puede reflejarse o fusionarse entre ambas ciudades.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- DIAGRAMA VECTORIAL DEL PROCESO: DEL TERRENO AL 3D -->
+                    <div class="wave-anatomy-block">
+                        <h4>Del Terreno a la Pantalla • Tres Pasos para Convertir Caminatas en Ondas</h4>
+                        <svg class="wave-anatomy-svg" viewBox="0 0 760 198" role="img" aria-label="Diagrama de tres pasos mostrando el paso desde las planillas de 10 minutos, al tablero físico de 6 micas transparentes, hasta las ondas 3D en espejo">
+                            <!-- PASO 1: PLANILLAS DE 10 MINUTOS -->
+                            <g transform="translate(24, 20)">
+                                <text x="0" y="12" fill="#16161a" font-size="10" font-weight="900" letter-spacing="1" font-family="Montserrat, sans-serif">01 · PLANILLAS DE 10 MIN</text>
+                                <rect x="0" y="24" width="192" height="122" rx="4" fill="none" stroke="#16161a" stroke-opacity="0.24" stroke-width="1.3"/>
+                                <line x1="0" y1="46" x2="192" y2="46" stroke="#16161a" stroke-opacity="0.2" stroke-width="1.1"/>
+                                <line x1="48" y1="24" x2="48" y2="146" stroke="#16161a" stroke-opacity="0.14" stroke-width="1"/>
+                                <line x1="118" y1="24" x2="118" y2="146" stroke="#16161a" stroke-opacity="0.14" stroke-width="1"/>
+                                <text x="10" y="38" fill="#71717a" font-size="8.5" font-weight="800" font-family="Montserrat, sans-serif">MIN</text>
+                                <text x="58" y="38" fill="#71717a" font-size="8.5" font-weight="800" font-family="Montserrat, sans-serif">PASAN</text>
+                                <text x="128" y="38" fill="#71717a" font-size="8.5" font-weight="800" font-family="Montserrat, sans-serif">CRUCE</text>
+                                <!-- Filas minuto a minuto -->
+                                <line x1="0" y1="66" x2="192" y2="66" stroke="#16161a" stroke-opacity="0.09" stroke-width="1"/>
+                                <line x1="0" y1="86" x2="192" y2="86" stroke="#16161a" stroke-opacity="0.09" stroke-width="1"/>
+                                <line x1="0" y1="106" x2="192" y2="106" stroke="#16161a" stroke-opacity="0.09" stroke-width="1"/>
+                                <line x1="0" y1="126" x2="192" y2="126" stroke="#16161a" stroke-opacity="0.09" stroke-width="1"/>
+                                <text x="12" y="59" fill="#3d3d45" font-size="8.5" font-weight="700" font-family="Montserrat, sans-serif">01′</text>
+                                <text x="12" y="79" fill="#3d3d45" font-size="8.5" font-weight="700" font-family="Montserrat, sans-serif">02′</text>
+                                <text x="12" y="99" fill="#3d3d45" font-size="8.5" font-weight="700" font-family="Montserrat, sans-serif">03′</text>
+                                <text x="12" y="119" fill="#3d3d45" font-size="8.5" font-weight="700" font-family="Montserrat, sans-serif">…</text>
+                                <text x="12" y="139" fill="#3d3d45" font-size="8.5" font-weight="700" font-family="Montserrat, sans-serif">10′</text>
+                                <!-- Barras de conteo -->
+                                <rect x="58" y="52" width="44" height="6" rx="3" fill="#27a2b9"/>
+                                <rect x="58" y="72" width="50" height="6" rx="3" fill="#d99b00"/>
+                                <rect x="58" y="92" width="34" height="6" rx="3" fill="#d13a5b"/>
+                                <rect x="58" y="132" width="40" height="6" rx="3" fill="#5db930"/>
+                                <circle cx="142" cy="55" r="3.5" fill="#27a2b9"/>
+                                <circle cx="154" cy="75" r="3.5" fill="#d99b00"/>
+                                <circle cx="146" cy="95" r="3.5" fill="#d13a5b"/>
+                                <circle cx="160" cy="135" r="3.5" fill="#1f64c6"/>
+                            </g>
+
+                            <!-- FLECHA 1 -->
+                            <line x1="230" y1="95" x2="264" y2="95" stroke="#16161a" stroke-opacity="0.35" stroke-width="1.4"/>
+                            <polyline points="258,90 265,95 258,100" fill="none" stroke="#16161a" stroke-opacity="0.45" stroke-width="1.4"/>
+
+                            <!-- PASO 2: TABLERO FÍSICO DE 6 MICAS SUPERPUESTAS -->
+                            <g transform="translate(280, 20)">
+                                <text x="0" y="12" fill="#16161a" font-size="10" font-weight="900" letter-spacing="1" font-family="Montserrat, sans-serif">02 · 6 MICAS APILADAS</text>
+                                <!-- Capa inferior -->
+                                <polygon points="16,126 104,96 196,120 108,150" fill="#faf9f8" fill-opacity="0.85" stroke="#16161a" stroke-opacity="0.22" stroke-width="1.2"/>
+                                <path d="M 38 125 Q 105 112 168 122" fill="none" stroke="#5db930" stroke-width="1.8"/>
+                                <!-- Capa media -->
+                                <polygon points="16,100 104,70 196,94 108,124" fill="#faf9f8" fill-opacity="0.78" stroke="#16161a" stroke-opacity="0.26" stroke-width="1.2"/>
+                                <path d="M 42 98 C 88 86, 128 106, 172 95" fill="none" stroke="#d13a5b" stroke-width="1.8"/>
+                                <path d="M 64 86 L 144 108" fill="none" stroke="#1f64c6" stroke-width="1.6" stroke-dasharray="3 2"/>
+                                <!-- Capa superior -->
+                                <polygon points="16,74 104,44 196,68 108,98" fill="#faf9f8" fill-opacity="0.72" stroke="#16161a" stroke-opacity="0.34" stroke-width="1.3"/>
+                                <path d="M 36 73 C 86 58, 134 62, 176 70" fill="none" stroke="#27a2b9" stroke-width="2"/>
+                                <path d="M 96 50 C 106 68, 112 78, 116 92" fill="none" stroke="#d99b00" stroke-width="1.9"/>
+                                <!-- Stickers de obstáculo -->
+                                <circle cx="110" cy="66" r="4" fill="#c9252c"/>
+                                <circle cx="136" cy="72" r="3.5" fill="#d99b00"/>
+                                <!-- Pasadores verticales -->
+                                <line x1="16" y1="66" x2="16" y2="132" stroke="#16161a" stroke-opacity="0.25" stroke-width="1.1" stroke-dasharray="2 2"/>
+                                <line x1="196" y1="60" x2="196" y2="126" stroke="#16161a" stroke-opacity="0.25" stroke-width="1.1" stroke-dasharray="2 2"/>
+                            </g>
+
+                            <!-- FLECHA 2 -->
+                            <line x1="494" y1="95" x2="528" y2="95" stroke="#16161a" stroke-opacity="0.35" stroke-width="1.4"/>
+                            <polyline points="522,90 529,95 522,100" fill="none" stroke="#16161a" stroke-opacity="0.45" stroke-width="1.4"/>
+
+                            <!-- PASO 3: URDIMBRE PEATONAL 3D EN ESPEJO -->
+                            <g transform="translate(542, 20)">
+                                <text x="0" y="12" fill="#0f7d94" font-size="10" font-weight="900" letter-spacing="1" font-family="Montserrat, sans-serif">03 · TEJIDO 3D EN ESPEJO</text>
+                                <line x1="6" y1="96" x2="196" y2="96" stroke="#16161a" stroke-opacity="0.28" stroke-width="1.3" stroke-dasharray="4 3"/>
+                                <!-- Arcos superiores (Valparaíso) -->
+                                <path d="M 20 96 C 62 24, 142 24, 184 96" fill="none" stroke="#27a2b9" stroke-width="2.2"/>
+                                <path d="M 20 96 C 65 36, 139 36, 184 96" fill="none" stroke="#27a2b9" stroke-width="1.2" stroke-opacity="0.45"/>
+                                <path d="M 20 96 C 50 58, 96 58, 124 96" fill="none" stroke="#d99b00" stroke-width="2"/>
+                                <!-- Arcos inferiores en reflejo (Buenos Aires) -->
+                                <path d="M 68 96 C 102 150, 154 150, 184 96" fill="none" stroke="#d13a5b" stroke-width="2" stroke-opacity="0.88"/>
+                                <path d="M 20 96 C 58 136, 102 136, 124 96" fill="none" stroke="#1f64c6" stroke-width="1.6" stroke-opacity="0.75"/>
+                                <!-- Nodos -->
+                                <circle cx="20" cy="96" r="4.8" fill="#27a2b9"/>
+                                <circle cx="68" cy="96" r="4.5" fill="#1f64c6"/>
+                                <circle cx="124" cy="96" r="4.8" fill="#d99b00"/>
+                                <circle cx="184" cy="96" r="4.8" fill="#d13a5b"/>
+                                <text x="10" y="162" fill="#555562" font-size="8.5" font-weight="800" font-family="Montserrat, sans-serif">Valparaíso ↑  •  Buenos Aires ↓</text>
+                            </g>
+                        </svg>
+
+                        <div class="anatomy-legend-grid">
+                            <div>
+                                <strong>1. Medición Comparable</strong>
+                                Mismo código de 6 esquinas, bloques de 10 minutos y encuestas breves aplicadas primero en Sotomayor y luego en Plaza de Mayo.
+                            </div>
+                            <div>
+                                <strong>2. Trazo Participativo</strong>
+                                Las 6 micas transparentes revelaron por dónde cortaba camino la gente y en qué punto exacto sentía molestias al cruzar.
+                            </div>
+                            <div>
+                                <strong>3. Despegue al Espacio 3D</strong>
+                                Llevar las líneas a ondas tridimensionales permitió separarlas por altura, filtrar obstáculos y comparar ambos países sin saturación.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- CAPÍTULO 02: QUÉ ES Y POR QUÉ SE REPRESENTA CON ONDAS -->
+            <section id="ondas" class="chapter">
+                <div class="chapter-index">
+                    <span class="chapter-num">02 — QUÉ ES EL PROYECTO</span>
                     <h2>Las Personas Representadas como Ondas</h2>
                     <p>Por qué transformamos las caminatas de dos ciudades en un tejido tridimensional.</p>
                 </div>
@@ -789,10 +1131,10 @@
                 </div>
             </section>
 
-            <!-- CAPÍTULO 02: CÓMO USAR LA VISUALIZACIÓN -->
+            <!-- CAPÍTULO 03: CÓMO USAR LA VISUALIZACIÓN -->
             <section id="interaccion" class="chapter" style="border-bottom: none;">
                 <div class="chapter-index">
-                    <span class="chapter-num">02 — CÓMO FUNCIONA</span>
+                    <span class="chapter-num">03 — CÓMO FUNCIONA</span>
                     <h2>Guía Simple para Explorar la Visualización</h2>
                     <p>Cómo cambiar de ciudad, ver el espejo o fusionar ambos países.</p>
                 </div>
@@ -871,7 +1213,7 @@
         <!-- BANDA OSCURA CONTINUA: LOS TRES OBSTÁCULOS EN EL CAMINO -->
         <section id="fricciones" class="dark-bleed">
             <div class="editorial-sheet">
-                <span class="kicker">03 — Obstáculos en el Camino</span>
+                <span class="kicker">04 — Obstáculos en el Camino</span>
                 <h2>¿Por qué se Deforman las Ondas?</h2>
                 <p class="dark-intro">
                     Cuando una persona camina sin trabas, su onda dibuja un arco limpio. Al activar los <strong>Obstáculos en el Camino</strong>, las ondas cambian su geometría para reflejar las tres barreras reales medidas en ambas ciudades:
@@ -911,11 +1253,11 @@
             </div>
         </section>
 
-        <!-- CAPÍTULO 04: DATOS VALPARAÍSO -->
+        <!-- CAPÍTULO 05: DATOS VALPARAÍSO -->
         <div class="editorial-sheet">
             <section id="valparaiso" class="chapter">
                 <div class="chapter-index">
-                    <span class="chapter-num">04 — VALPARAÍSO ↑</span>
+                    <span class="chapter-num">05 — VALPARAÍSO ↑</span>
                     <h2>Plaza Sotomayor: Las 6 Esquinas</h2>
                     <p>Hemisferio superior: 12.299 personas contadas en 539 minutos y 96 encuestas.</p>
                 </div>
@@ -986,10 +1328,10 @@
                 </div>
             </section>
 
-            <!-- CAPÍTULO 05: DATOS BUENOS AIRES Y CONCLUSIONES DE LA FUSIÓN -->
+            <!-- CAPÍTULO 06: DATOS BUENOS AIRES Y CONCLUSIONES DE LA FUSIÓN -->
             <section id="argentina" class="chapter">
                 <div class="chapter-index">
-                    <span class="chapter-num">05 — BUENOS AIRES ↓ Y FUSIÓN ⊕</span>
+                    <span class="chapter-num">06 — BUENOS AIRES ↓ Y FUSIÓN ⊕</span>
                     <h2>Plaza de Mayo y Conclusiones Comparadas</h2>
                     <p>Hemisferio inferior (3.639 personas en 239 min, 40 encuestas) y hallazgos al unir ambos países.</p>
                 </div>
@@ -1125,11 +1467,117 @@
                 </div>
             </section>
 
+            <!-- CAPÍTULO 07: DATOS ABIERTOS, PLANILLAS DE DRIVE Y BITÁCORAS -->
+            <section id="datos" class="chapter">
+                <div class="chapter-index">
+                    <span class="chapter-num">07 — DATOS Y ARCHIVOS</span>
+                    <h2>Planillas de Campo, Drive y Bitácoras</h2>
+                    <p>Acceso directo a los conteos minuto a minuto, encuestas, carpeta en Google Drive y wikis del proyecto.</p>
+                </div>
+
+                <div class="chapter-body">
+                    <h3>Cómo leer estos registros y consultar las fuentes</h3>
+                    <p>
+                        Esta visualización muestra una fotografía real de momentos observados en terreno y no un censo total de ambas ciudades: en Valparaíso contamos durante más jornadas que en los días de viaje en Buenos Aires, por lo que todas las comparaciones usan <strong>personas por minuto y porcentajes</strong> en lugar de comparar sumas brutas. Además, cada conteo anota pasos por la esquina sin guardar nombres ni rostros. Abajo quedan abiertas todas las planillas originales para revisar cada fila del levantamiento:
+                    </p>
+
+                    <div class="data-ledger">
+                        <div class="data-row">
+                            <span class="data-idx">01</span>
+                            <div class="data-desc">
+                                <strong>Registro Peatonal (Minuto a Minuto)</strong>
+                                <span>Personas que pasan, direcciones de caminata y quienes se quedan detenidos en cada esquina.</span>
+                            </div>
+                            <div class="data-links">
+                                <a href="https://docs.google.com/spreadsheets/d/1Izr23DM7c-tZtSBcuK9xwzKCimHajPlswnWErQauY9E/edit" target="_blank" rel="noopener">Valparaíso ↗</a>
+                                <a href="https://docs.google.com/spreadsheets/d/1glMPdlC6g6zlp6frusHET0l5TkI4Vyhg5rnVsgse3dE/edit" target="_blank" rel="noopener" class="link-ar">Buenos Aires ↗</a>
+                            </div>
+                        </div>
+
+                        <div class="data-row">
+                            <span class="data-idx">02</span>
+                            <div class="data-desc">
+                                <strong>Transporte Público y Espera en Paraderos</strong>
+                                <span>Llegada de micros y colectivos por minuto, gente esperando al cierre de cada minuto y subidas.</span>
+                            </div>
+                            <div class="data-links">
+                                <a href="https://docs.google.com/spreadsheets/d/1A1HSX7Tp4cqeiX3KcFg1a5TG-fGuZrH0RLUczJMlihA/edit" target="_blank" rel="noopener">Valparaíso ↗</a>
+                                <a href="https://docs.google.com/spreadsheets/d/1pVwctZp1cdkT-O8i9tWkb6-l_H1W4LSryD6QDCj5tIE/edit" target="_blank" rel="noopener" class="link-ar">Buenos Aires ↗</a>
+                            </div>
+                        </div>
+
+                        <div class="data-row">
+                            <span class="data-idx">03</span>
+                            <div class="data-desc">
+                                <strong>Flujo de Vehículos y Forma de Cruzar</strong>
+                                <span>Conteo de autos particulares, taxis y buses junto a cruces por paso de cebra o por mitad de la calle.</span>
+                            </div>
+                            <div class="data-links">
+                                <a href="https://docs.google.com/spreadsheets/d/17fiWklikZvoVpTo2-djxpUENV7Kv33khX_7QM9dLfoo/edit" target="_blank" rel="noopener">Valparaíso ↗</a>
+                                <a href="https://docs.google.com/spreadsheets/d/1TQPr6Gireo1o-WT2HHn01CqPIGhLyhm2VEpB1Nt6YuE/edit" target="_blank" rel="noopener" class="link-ar">Buenos Aires ↗</a>
+                            </div>
+                        </div>
+
+                        <div class="data-row">
+                            <span class="data-idx">04</span>
+                            <div class="data-desc">
+                                <strong>Encuestas Ciudadanas a Pie de Calle</strong>
+                                <span>Respuestas completas sobre comodidad al caminar, nota de seguridad (1 a 5), transporte y dificultades.</span>
+                            </div>
+                            <div class="data-links">
+                                <a href="https://docs.google.com/spreadsheets/d/1PuiA91MugyU2JZVD7D8jNzccyufiYD-4WKlhB2vr2C0/edit" target="_blank" rel="noopener">Sotomayor (96) ↗</a>
+                                <a href="https://docs.google.com/spreadsheets/d/1N350DwZXCsQmFJRJ900C3Lk-4hmD_BNe8WFsvFCRYqs/edit" target="_blank" rel="noopener" class="link-ar">Plaza de Mayo (40) ↗</a>
+                            </div>
+                        </div>
+
+                        <div class="data-row">
+                            <span class="data-idx">05</span>
+                            <div class="data-desc">
+                                <strong>Tablas Consolidadas de Resumen y Gráficos</strong>
+                                <span>Sistematización por esquina, promedios por minuto y síntesis comparada entre micas, conteos y encuestas.</span>
+                            </div>
+                            <div class="data-links">
+                                <a href="https://docs.google.com/spreadsheets/d/1wmw-Nwgk7n2uv59c75qHmsJE7OCENLwLI_ll67eg0w8/edit" target="_blank" rel="noopener">Resumen Valparaíso ↗</a>
+                                <a href="https://docs.google.com/spreadsheets/d/1EtOqy3mD1sYP4BlvzYf8ipo4RomDaevXM53dMbB5wWA/edit" target="_blank" rel="noopener" class="link-ar">Resumen Comparado ↗</a>
+                            </div>
+                        </div>
+
+                        <div class="data-row">
+                            <span class="data-idx">06</span>
+                            <div class="data-desc">
+                                <strong>Carpeta General en Google Drive y Código Fuente</strong>
+                                <span>Archivo completo con croquis, fotografías del tablero de micas, láminas expositivas y código WebGL del sitio.</span>
+                            </div>
+                            <div class="data-links">
+                                <a href="https://drive.google.com/drive/folders/1SQGuWZFZCUKX47XClXhGdGazrTwDpdzK" target="_blank" rel="noopener">Carpeta Drive ↗</a>
+                                <a href="https://github.com/PedroPablob/Visualizacion-" target="_blank" rel="noopener" class="link-ar">Código en GitHub ↗</a>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="credits-strip">
+                        <div class="credit-col">
+                            <h4>Autoría de esta Visualización</h4>
+                            <p>
+                                Concepto tridimensional, diseño de interfaz y desarrollo en código de <strong>Urdimbre Peatonal</strong> por <strong>Pedro Beltrán</strong>.
+                            </p>
+                        </div>
+                        <div class="credit-col">
+                            <h4>Levantamiento Compartido en Terreno</h4>
+                            <p>
+                                Datos, encuestas y tablero de micas levantados junto al <strong>Grupo 4</strong> (Pedro Beltrán, Muriel Sánchez, Paula Rosenthal, Denisse Navarro, Paz Vega Soto y Gerardo Acevedo) en el Taller de Diseño de Servicios 2026, e[ad] PUCV · Profesoras Katherine Exss y Javiera Ruiz.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
             <!-- ENLACE DE RETORNO A LA VISUALIZACIÓN -->
             <div class="closing-links">
                 <a href="index.html" class="big-return">← Volver a la Visualización</a>
                 <div class="external-refs">
                     <a href="https://wiki.ead.pucv.cl/Visualizaci%C3%B3n_de_Datos_Interactiva_TDS_2026_-_Pedro_Beltr%C3%A1n" target="_blank" rel="noopener">Wiki Personal del Desarrollo ↗</a>
+                    <a href="https://drive.google.com/drive/folders/1SQGuWZFZCUKX47XClXhGdGazrTwDpdzK" target="_blank" rel="noopener">Carpeta Google Drive ↗</a>
                     <a href="https://pedropablob.github.io/visualizando-los-flujos/" target="_blank" rel="noopener">Página de Registro Grupal ↗</a>
                     <a href="https://wiki.ead.pucv.cl/Proyecto_de_Visualizaci%C3%B3n_-_Grupo_4" target="_blank" rel="noopener">Documentación en Wiki Casiopea ↗</a>
                 </div>

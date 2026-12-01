@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portada Animada — Urdimbre Peatonal</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+
+    <style>
+        * { box-sizing: border-box; }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Montserrat', sans-serif;
+            background-color: #f4f3ef;
+            color: #0d0d11;
+            transition: background-color 0.45s ease, color 0.35s ease;
+        }
+
+        body.dark-mode {
+            background-color: #050507;
+            color: #ffffff;
+        }
+
+        #canvas-stage {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* ESCENARIO TIPOGRÁFICO CENTRAL */
+        #title-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            pointer-events: none;
+            padding: 24px;
+            perspective: 900px;
+        }
+
+        /* Frase breve previa mientras la cámara sale desde adentro de las ondas */
+        #intro-phrase {
+            position: absolute;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .intro-line {
+            display: inline-flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            font-weight: 800;
+            font-size: clamp(1rem, 2.1vw, 1.65rem);
+            text-transform: uppercase;
+            letter-spacing: 3.5px;
+            line-height: 1.35;
+            text-shadow: 0 6px 26px rgba(244, 243, 239, 0.96), 0 2px 10px rgba(244, 243, 239, 0.9);
+        }
+
+        body.dark-mode .intro-line {
+            text-shadow: 0 10px 34px rgba(0, 0, 0, 0.95), 0 2px 10px rgba(0, 0, 0, 0.85);
+        }
+
+        /* Bloque principal: URDIMBRE PEATONAL */
+        #title-card {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            opacity: 1;
+            pointer-events: none;
+        }
+
+        .kicker-top {
+            font-size: clamp(0.64rem, 1vw, 0.82rem);
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 5px;
+            opacity: 0;
+            margin-bottom: 12px;
+            text-shadow: 0 4px 18px rgba(244, 243, 239, 0.95);
+        }
+
+        body.dark-mode .kicker-top {
+            text-shadow: 0 4px 18px rgba(0, 0, 0, 0.95);
+        }
+
+        h1.main-title {
+            margin: 0;
+            font-family: 'Montserrat', sans-serif;
+            font-weight: 900;
+            font-size: clamp(2.3rem, 5.8vw, 5rem);
+            text-transform: uppercase;
+            line-height: 1.03;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+            text-shadow: 0 10px 36px rgba(244, 243, 239, 0.96), 0 2px 12px rgba(244, 243, 239, 0.92);
+        }
+
+        body.dark-mode h1.main-title {
+            text-shadow: 0 14px 42px rgba(0, 0, 0, 0.96), 0 2px 12px rgba(0, 0, 0, 0.88);
+        }
+
+        .title-word {
+            display: inline-flex;
+            justify-content: center;
+            will-change: letter-spacing, transform;
+        }
+
+        .char {
+            display: inline-block;
+            opacity: 0;
+            will-change: transform, opacity, filter, color;
+            transform-style: preserve-3d;
+        }
+
+        .char.space {
+            width: 0.3em;
+        }
+
+        .color-accent-line {
+            width: clamp(150px, 23vw, 270px);
+            height: 5px;
+            border-radius: 99px;
+            margin-top: 18px;
+            transform: scaleX(0);
+            opacity: 0;
+            transform-origin: center center;
+            background: linear-gradient(90deg, #27a2b9, #e5c31b, #d13a5b, #5db930, #1f64c6, #c9252c);
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+        }
+
+        /* CONTROLES DISCRETOS (SE OCULTAN CON TECLA H PARA GRABAR LIMPIO) */
+        .mini-controls {
+            position: fixed;
+            bottom: 18px;
+            right: 20px;
+            z-index: 25;
+            display: flex;
+            gap: 6px;
+            opacity: 0.45;
+            transition: opacity 0.25s ease;
+        }
+
+        .mini-controls:hover {
+            opacity: 1;
+        }
+
+        .mini-controls.ui-hidden {
+            display: none;
+        }
+
+        .mc-btn {
+            padding: 7px 11px;
+            border-radius: 6px;
+            border: 1px solid rgba(17, 17, 21, 0.2);
+            background: rgba(255, 255, 255, 0.88);
+            backdrop-filter: blur(8px);
+            color: #111115;
+            font-family: 'Montserrat', sans-serif;
+            font-size: 0.62rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.7px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .mc-btn:hover {
+            background: #111115;
+            color: #ffffff;
+        }
+
+        body.dark-mode .mc-btn {
+            background: rgba(14, 14, 20, 0.85);
+            border-color: rgba(255, 255, 255, 0.2);
+            color: #f4f4f8;
+        }
+
+        body.dark-mode .mc-btn:hover {
+            background: #ffffff;
+            color: #111115;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-stage"></div>
+
+    <div id="title-overlay">
+        <!-- Frase que aparece mientras la cámara viaja desde adentro de las ondas -->
+        <div id="intro-phrase">
+            <div id="intro-line-1" class="intro-line"></div>
+            <div id="intro-line-2" class="intro-line"></div>
+        </div>
+
+        <!-- Título principal con animación por letra y barrido sutil de los 6 colores a negro -->
+        <div id="title-card">
+            <span id="kicker-top" class="kicker-top">Valparaíso • Buenos Aires</span>
+            <h1 class="main-title" aria-label="Urdimbre Peatonal">
+                <span id="word-1" class="title-word"></span>
+                <span id="word-2" class="title-word"></span>
+            </h1>
+            <div id="accent-line" class="color-accent-line"></div>
+        </div>
+    </div>
+
+    <div id="mini-controls" class="mini-controls">
+        <button id="btn-replay" class="mc-btn" title="Repetir toma completa (Tecla R)">↻ Repetir toma</button>
+        <button id="btn-loop" class="mc-btn" title="Activar o desactivar bucle automático">∞ Bucle: Sí</button>
+        <button id="btn-theme" class="mc-btn" title="Cambiar fondo claro u oscuro (Tecla T)">Fondo Oscuro</button>
+        <button id="btn-hide-ui" class="mc-btn" title="Ocultar botones para grabar pantalla (Tecla H)">Ocultar UI (H)</button>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const stage = document.getElementById('canvas-stage');
+            const introPhrase = document.getElementById('intro-phrase');
+            const introLine1 = document.getElementById('intro-line-1');
+            const introLine2 = document.getElementById('intro-line-2');
+            const kickerTop = document.getElementById('kicker-top');
+            const word1El = document.getElementById('word-1');
+            const word2El = document.getElementById('word-2');
+            const accentLine = document.getElementById('accent-line');
+            const miniControls = document.getElementById('mini-controls');
+            const btnReplay = document.getElementById('btn-replay');
+            const btnLoop = document.getElementById('btn-loop');
+            const btnTheme = document.getElementById('btn-theme');
+            const btnHideUi = document.getElementById('btn-hide-ui');
+
+            let isLightMode = true;
+            let autoLoop = true;
+
+            // Los 6 colores de las esquinas en tono suave ("levemente") para teñir las letras antes de volver a negro
+            const SOFT_SIX_LIGHT = ['#196b7d', '#9e7412', '#942843', '#2b7338', '#1f4d9c', '#912227'];
+            const SOFT_SIX_DARK  = ['#5bc4d8', '#ebd05b', '#e36882', '#7ad154', '#5b92e5', '#e0585e'];
+
+            function getBaseTextColor() {
+                return isLightMode ? '#0d0d11' : '#ffffff';
+            }
+
+            function getSoftPalette() {
+                return isLightMode ? SOFT_SIX_LIGHT : SOFT_SIX_DARK;
+            }
+
+            function buildChars(container, text) {
+                container.innerHTML = '';
+                const spans = [];
+                for (let i = 0; i < text.length; i++) {
+                    const ch = text[i];
+                    const sp = document.createElement('span');
+                    if (ch === ' ') {
+                        sp.className = 'char space';
+                        sp.innerHTML = '&nbsp;';
+                    } else {
+                        sp.className = 'char';
+                        sp.textContent = ch;
+                    }
+                    container.appendChild(sp);
+                    spans.push(sp);
+                }
+                return spans;
+            }
+
+            const introChars1 = buildChars(introLine1, 'LOS PASOS DE LA CIUDAD');
+            const introChars2 = buildChars(introLine2, 'CONVERTIDOS EN ONDAS');
+            const mainChars1 = buildChars(word1El, 'URDIMBRE');
+            const mainChars2 = buildChars(word2El, 'PEATONAL');
+            const allIntroChars = introChars1.concat(introChars2);
+            const allMainChars = mainChars1.concat(mainChars2);
+
+            // =====================================================================
+            // ESCENA 3D: PLAZA SOTOMAYOR + MOVIMIENTO REAL DE FLUJOS Y PULSOS
+            // =====================================================================
+            const scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0xf4f3ef, 0.00075);
+
+            const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 3400);
+            const lookTarget = new THREE.Vector3(0, 40, 0);
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            stage.appendChild(renderer.domElement);
+
+            const mainGroup = new THREE.Group();
+            scene.add(mainGroup);
+
+            const mapGroup = new THREE.Group();
+            const threadsGroup = new THREE.Group();
+            const nodesGroup = new THREE.Group();
+            mainGroup.add(mapGroup, threadsGroup, nodesGroup);
+
+            const gridLight = new THREE.GridHelper(1080, 35, 0x8b8b98, 0xd4d2ca);
+            gridLight.position.y = -1;
+            mapGroup.add(gridLight);
+
+            const gridDark = new THREE.GridHelper(1080, 35, 0x3f4152, 0x181924);
+            gridDark.position.y = -1;
+            gridDark.visible = false;
+            mapGroup.add(gridDark);
+
+            const cadMat = new THREE.LineBasicMaterial({ color: 0x181a20, transparent: true, opacity: 0.85 });
+            const cadSubMat = new THREE.LineBasicMaterial({ color: 0x525665, transparent: true, opacity: 0.42 });
+            const mapLabelMeshes = [];
+
+            function addCadBox(parent, w, h, d, x, y, z, mat) {
+                const geo = new THREE.BoxGeometry(w, h, d);
+                const edges = new THREE.EdgesGeometry(geo);
+                geo.dispose();
+                const seg = new THREE.LineSegments(edges, mat);
+                seg.position.set(x, y + h / 2, z);
+                parent.add(seg);
+            }
+
+            function addCadCylinder(parent, rTop, rBot, h, radialSegs, x, y, z, mat) {
+                const geo = new THREE.CylinderGeometry(rTop, rBot, h, radialSegs);
+                const edges = new THREE.EdgesGeometry(geo, 12);
+                geo.dispose();
+                const seg = new THREE.LineSegments(edges, mat);
+                seg.position.set(x, y + h / 2, z);
+                parent.add(seg);
+            }
+
+            function addGroundPolyline(parent, ptsXZ, y, mat) {
+                const vecs = ptsXZ.map(([px, pz]) => new THREE.Vector3(px, y, pz));
+                const geo = new THREE.BufferGeometry().setFromPoints(vecs);
+                parent.add(new THREE.Line(geo, mat));
+            }
+
+            function addZebraCrosswalk(parent, x, z, length, width, horizontal, mat) {
+                const stripes = 5;
+                for (let i = 0; i < stripes; i++) {
+                    const offset = ((i / (stripes - 1)) - 0.5) * length;
+                    if (horizontal) {
+                        addGroundPolyline(parent, [[x + offset, z - width / 2], [x + offset, z + width / 2]], 0.6, mat);
+                    } else {
+                        addGroundPolyline(parent, [[x - width / 2, z + offset], [x + width / 2, z + offset]], 0.6, mat);
+                    }
+                }
+            }
+
+            function createGroundLabel(text, x, z, rotZDeg, widthWorld, fontPx, isLandmark) {
+                const canvas = document.createElement('canvas');
+                canvas.width = 512;
+                canvas.height = 96;
+                const tex = new THREE.CanvasTexture(canvas);
+                tex.minFilter = THREE.LinearFilter;
+                const mat = new THREE.MeshBasicMaterial({
+                    map: tex,
+                    transparent: true,
+                    opacity: 0.88,
+                    depthWrite: false,
+                    side: THREE.DoubleSide
+                });
+                const mesh = new THREE.Mesh(new THREE.PlaneGeometry(widthWorld, widthWorld * (96 / 512)), mat);
+                mesh.rotation.x = -Math.PI / 2;
+                mesh.rotation.z = (rotZDeg * Math.PI) / 180;
+                mesh.position.set(x, 1.2, z);
+                mesh.userData = { canvas, tex, text, fontPx, isLandmark };
+                mapGroup.add(mesh);
+                mapLabelMeshes.push(mesh);
+            }
+
+            function redrawGroundLabels() {
+                mapLabelMeshes.forEach(m => {
+                    const { canvas, tex, text, fontPx, isLandmark } = m.userData;
+                    const ctx = canvas.getContext('2d');
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    ctx.font = `${isLandmark ? '900' : '800'} ${fontPx}px Montserrat, sans-serif`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillStyle = isLightMode
+                        ? (isLandmark ? '#111116' : '#3e414d')
+                        : (isLandmark ? '#e8ecf4' : '#9aa4b8');
+                    ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+                    tex.needsUpdate = true;
+                });
+            }
+
+            (function buildValpoMap() {
+                addCadBox(mapGroup, 200, 5, 210, -130, 0, 0, cadMat);
+                [-190, -130, -70].forEach(jx => {
+                    [-55, 15].forEach(jz => {
+                        addCadBox(mapGroup, 42, 4, 42, jx, 5, jz, cadSubMat);
+                        addGroundPolyline(mapGroup, [[jx - 21, jz - 21], [jx + 21, jz + 21]], 5.5, cadSubMat);
+                        addGroundPolyline(mapGroup, [[jx + 21, jz - 21], [jx - 21, jz + 21]], 5.5, cadSubMat);
+                    });
+                });
+
+                addCadBox(mapGroup, 200, 5, 210, 130, 0, 0, cadMat);
+                addCadCylinder(mapGroup, 30, 34, 8, 16, 140, 5, 0, cadMat);
+                addCadBox(mapGroup, 20, 26, 20, 140, 13, 0, cadMat);
+                addCadCylinder(mapGroup, 2, 6, 18, 8, 140, 39, 0, cadMat);
+                addGroundPolyline(mapGroup, [[45, -90], [215, 90]], 5.4, cadSubMat);
+                addGroundPolyline(mapGroup, [[215, -90], [45, 90]], 5.4, cadSubMat);
+
+                addCadBox(mapGroup, 120, 30, 120, -355, 0, -260, cadMat);
+                addCadBox(mapGroup, 110, 28, 210, -355, 0, 0, cadMat);
+                addCadBox(mapGroup, 40, 42, 46, -308, 0, 0, cadMat);
+
+                addCadBox(mapGroup, 200, 24, 115, -130, 0, -252, cadMat);
+                addCadBox(mapGroup, 200, 24, 115, 130, 0, -252, cadMat);
+                addCadBox(mapGroup, 135, 20, 115, 365, 0, -252, cadMat);
+                addCadBox(mapGroup, 135, 22, 210, 365, 0, 0, cadMat);
+
+                addCadBox(mapGroup, 115, 26, 120, -355, 0, 255, cadMat);
+                addCadBox(mapGroup, 200, 28, 120, -130, 0, 255, cadMat);
+                addCadBox(mapGroup, 200, 26, 120, 130, 0, 255, cadMat);
+                addCadBox(mapGroup, 135, 24, 120, 365, 0, 255, cadMat);
+
+                [-260, 0, 260].forEach(cx => {
+                    addZebraCrosswalk(mapGroup, cx, -120, 34, 16, true, cadSubMat);
+                    addZebraCrosswalk(mapGroup, cx, 120, 34, 16, true, cadSubMat);
+                });
+                [-150, 150].forEach(cz => {
+                    addZebraCrosswalk(mapGroup, -225, cz, 32, 16, false, cadSubMat);
+                    addZebraCrosswalk(mapGroup, -35, cz, 32, 16, false, cadSubMat);
+                    addZebraCrosswalk(mapGroup, 225, cz, 32, 16, false, cadSubMat);
+                });
+
+                [
+                    ["CALLE PRAT", -260, 0, 90, 145, 25, false],
+                    ["CALLE COCHRANE", 0, 0, 90, 165, 24, false],
+                    ["CALLE BLANCO", 260, 0, 90, 155, 25, false],
+                    ["SOTOMAYOR NORTE", 0, -150, 0, 175, 23, false],
+                    ["SOTOMAYOR SUR", 0, 150, 0, 175, 23, false],
+                    ["MONUMENTO IQUIQUE", 140, 74, 0, 175, 22, true],
+                    ["EDIFICIO ARMADA", -355, 0, 90, 170, 23, true],
+                    ["ESTACIÓN PUERTO", 365, -145, 0, 165, 22, true]
+                ].forEach(d => createGroundLabel(...d));
+            })();
+
+            // Nodos de las 6 esquinas + etiquetas flotantes idénticas a la visualización real
+            const corners = {
+                1: { x: 260,  z: 150,  darkCol: 0x27a2b9, lightCol: 0x0f7d94, weight: 26.5, label: '1. CALLE BLANCO' },
+                2: { x: 260,  z: -150, darkCol: 0xe5c31b, lightCol: 0xc98600, weight: 26.4, label: '2. METRO PUERTO' },
+                3: { x: 0,    z: -150, darkCol: 0xd13a5b, lightCol: 0xb81d43, weight: 21.7, label: '3. COCHRANE NORTE' },
+                4: { x: 0,    z: 150,  darkCol: 0x5db930, lightCol: 0x248737, weight: 20.0, label: '4. COCHRANE SUR' },
+                5: { x: -260, z: 150,  darkCol: 0x1f64c6, lightCol: 0x1247ad, weight: 23.4, label: '5. CALLE PRAT' },
+                6: { x: -260, z: -150, darkCol: 0xc9252c, lightCol: 0xb3141b, weight: 18.6, label: '6. EDIFICIO ARMADA' }
+            };
+
+            const cornerIds = [1, 2, 3, 4, 5, 6];
+            const cornerNodes = [];
+
+            function getActiveCol(id) {
+                return isLightMode ? corners[id].lightCol : corners[id].darkCol;
+            }
+
+            function getActiveHex(id) {
+                return '#' + getActiveCol(id).toString(16).padStart(6, '0');
+            }
+
+            function drawSpriteLabel(canvas, id) {
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.font = '900 32px Montserrat, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.lineWidth = 7;
+                ctx.strokeStyle = isLightMode ? 'rgba(244,243,239,0.95)' : 'rgba(5,5,7,0.92)';
+                ctx.strokeText(corners[id].label, canvas.width / 2, canvas.height / 2);
+                ctx.fillStyle = getActiveHex(id);
+                ctx.fillText(corners[id].label, canvas.width / 2, canvas.height / 2);
+            }
+
+            cornerIds.forEach(id => {
+                const c = corners[id];
+                const dot = new THREE.Mesh(
+                    new THREE.SphereGeometry(6.5, 20, 20),
+                    new THREE.MeshBasicMaterial({ color: getActiveCol(id) })
+                );
+                dot.position.set(c.x, 0, c.z);
+
+                const ring = new THREE.Mesh(
+                    new THREE.RingGeometry(9, 13.5, 32),
+                    new THREE.MeshBasicMaterial({
+                        color: getActiveCol(id),
+                        side: THREE.DoubleSide,
+                        transparent: true,
+                        opacity: 0.65,
+                        depthWrite: false
+                    })
+                );
+                ring.rotation.x = Math.PI / 2;
+                ring.position.set(c.x, 0.7, c.z);
+
+                const canvas = document.createElement('canvas');
+                canvas.width = 560;
+                canvas.height = 128;
+                drawSpriteLabel(canvas, id);
+                const tex = new THREE.CanvasTexture(canvas);
+                tex.minFilter = THREE.LinearFilter;
+                const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+                sprite.scale.set(190, 44, 1);
+                sprite.position.set(c.x, 38, c.z);
+
+                nodesGroup.add(dot, ring, sprite);
+                cornerNodes.push({ id, dot, ring, sprite, canvas, tex, phase: id * 1.05 });
+            });
+
+            function pickWeighted(ids) {
+                const sum = ids.reduce((a, k) => a + corners[k].weight, 0);
+                let r = Math.random() * sum;
+                for (let i = 0; i < ids.length; i++) {
+                    r -= corners[ids[i]].weight;
+                    if (r <= 0) return ids[i];
+                }
+                return ids[ids.length - 1];
+            }
+
+            // FLUJOS CON LA MISMA PROPIEDAD DE MOVIMIENTO REAL DE INDEX.HTML:
+            // - Crecimiento progresivo desde cada esquina (setDrawRange)
+            // - Hebras compañeras dobles (companionLine + companionPulse)
+            // - Pulsos viajeros luminosos continuos
+            // - Ondulación orgánica viva (respiración suave de los vértices en el aire)
+            const globalSpeed = 0.22;
+            const threadBundles = [];
+            const totalThreads = 275;
+            const segments = 80;
+            const smoothCount = 145;
+
+            for (let i = 0; i < totalThreads; i++) {
+                const startId = pickWeighted(cornerIds);
+                const others = cornerIds.filter(k => k !== startId);
+                const targetId = pickWeighted(others);
+
+                const c1 = corners[startId];
+                const c2 = corners[targetId];
+                const dist = Math.hypot(c2.x - c1.x, c2.z - c1.z);
+                const baseElev = dist * 0.25;
+
+                const rSeedA = Math.random() * Math.PI * 2;
+                const rSeedB = Math.random() * Math.PI * 2;
+                const ctrlPts = [];
+
+                for (let j = 0; j <= segments; j++) {
+                    const t = j / segments;
+                    const env = Math.sin(t * Math.PI);
+                    const px = c1.x + (c2.x - c1.x) * t + Math.sin(t * 10.5 + rSeedA) * 23 * env;
+                    const pz = c1.z + (c2.z - c1.z) * t + Math.sin(t * 12.0 + rSeedB) * 23 * env;
+                    const py = env * (15 + baseElev);
+                    ctrlPts.push(new THREE.Vector3(px, py, pz));
+                }
+
+                const curve = new THREE.CatmullRomCurve3(ctrlPts);
+                const smoothPts = curve.getPoints(smoothCount);
+                const totalVerts = smoothPts.length;
+
+                // Guardamos coordenadas originales para darles respiración orgánica suave en tiempo real
+                const origPositions = new Float32Array(totalVerts * 3);
+                for (let k = 0; k < totalVerts; k++) {
+                    origPositions[k * 3] = smoothPts[k].x;
+                    origPositions[k * 3 + 1] = smoothPts[k].y;
+                    origPositions[k * 3 + 2] = smoothPts[k].z;
+                }
+
+                const baseGeo = new THREE.BufferGeometry();
+                baseGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(origPositions), 3));
+                baseGeo.setDrawRange(0, 0);
+
+                const pulseGeo = new THREE.BufferGeometry();
+                pulseGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(origPositions), 3));
+                pulseGeo.setDrawRange(0, 0);
+
+                const growthSpeed = ((Math.random() * 1.15) + 0.65) * 1.06;
+                const activeCol = getActiveCol(startId);
+
+                const baseMat = new THREE.LineBasicMaterial({
+                    color: activeCol,
+                    transparent: true,
+                    opacity: 0.42,
+                    depthWrite: false
+                });
+                const baseLine = new THREE.Line(baseGeo, baseMat);
+
+                const companionMat = baseMat.clone();
+                companionMat.opacity = 0.35;
+                const companionLine = new THREE.Line(baseGeo, companionMat);
+                companionLine.position.set(1.1, 0.7, 1.1);
+
+                const pulseMat = new THREE.LineBasicMaterial({
+                    color: activeCol,
+                    transparent: true,
+                    opacity: 1.0,
+                    depthWrite: false
+                });
+                const pulseLine = new THREE.Line(pulseGeo, pulseMat);
+
+                const companionPulse = new THREE.Line(pulseGeo, pulseMat);
+                companionPulse.position.set(-1.1, 0.8, -1.1);
+
+                threadsGroup.add(baseLine, companionLine, pulseLine, companionPulse);
+
+                threadBundles.push({
+                    cornerId: startId,
+                    origPositions,
+                    baseGeo,
+                    pulseGeo,
+                    baseLine,
+                    companionLine,
+                    pulseLine,
+                    companionPulse,
+                    totalPoints: totalVerts,
+                    baseCurrent: Math.random() * 35, // Parte tejiéndose de inmediato desde adentro
+                    pulseCurrent: Math.random() * 45,
+                    baseSpeed: growthSpeed,
+                    pulseSpeed: growthSpeed * 1.55,
+                    swayPhase: rSeedA,
+                    swayFreq: 1.1 + (i % 7) * 0.16,
+                    swayAmpXZ: 2.8 + (i % 5) * 0.7,
+                    swayAmpY: 2.2 + (i % 4) * 0.65
+                });
+            }
+
+            function resetThreadsForShot() {
+                threadBundles.forEach(tb => {
+                    tb.baseCurrent = Math.random() * 32;
+                    tb.pulseCurrent = Math.random() * 40;
+                    tb.baseGeo.setDrawRange(0, Math.floor(tb.baseCurrent));
+                });
+            }
+
+            // =====================================================================
+            // ANIMACIÓN CINEMÁTICA: CÁMARA DE ADENTRO A AFUERA + TIPOGRAFÍA CON
+            // MOVIMIENTO EN OLA Y BARRIDO SUTIL DE LOS 6 COLORES A NEGRO
+            // =====================================================================
+            let masterTl = null;
+
+            function animateCharsWithSixColors(chars, tl, startTime, charStagger, holdSec) {
+                const palette = getSoftPalette();
+                const finalColor = getBaseTextColor();
+
+                chars.forEach((ch, idx) => {
+                    const softColor = palette[idx % palette.length];
+                    const t0 = startTime + idx * charStagger;
+
+                    // 1. Entrada cinética con elevación en ola, giro 3D sutil y desenfoque
+                    tl.fromTo(ch,
+                        {
+                            opacity: 0,
+                            y: 32,
+                            rotateX: -52,
+                            scale: 1.12,
+                            filter: 'blur(9px)',
+                            color: softColor
+                        },
+                        {
+                            opacity: 1,
+                            y: -5,
+                            rotateX: 0,
+                            scale: 1,
+                            filter: 'blur(0px)',
+                            color: softColor,
+                            duration: 0.58,
+                            ease: 'power3.out'
+                        },
+                        t0
+                    );
+
+                    // 2. Segunda animación mientras termina de asentarse: baja suavemente de la cresta y vuelve de color a negro
+                    tl.to(ch, {
+                        y: 0,
+                        color: finalColor,
+                        duration: 0.85,
+                        delay: holdSec,
+                        ease: 'power2.inOut'
+                    }, t0 + 0.42);
+                });
+            }
+
+            function playPullbackShot() {
+                if (masterTl) masterTl.kill();
+                resetThreadsForShot();
+
+                // Cámara sumergida adentro de los arcos de Plaza Sotomayor
+                camera.position.set(-38, 22, 54);
+                lookTarget.set(16, 54, -16);
+
+                gsap.set(introPhrase, { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' });
+                gsap.set(allIntroChars, { opacity: 0, y: 26, filter: 'blur(8px)' });
+                gsap.set(allMainChars, { opacity: 0, y: 32, filter: 'blur(9px)' });
+                gsap.set([word1El, word2El], { letterSpacing: '0.16em' });
+                gsap.set(kickerTop, { opacity: 0, y: 10, letterSpacing: '9px' });
+                gsap.set(accentLine, { opacity: 0, scaleX: 0 });
+
+                masterTl = gsap.timeline({
+                    onComplete: () => {
+                        if (autoLoop) {
+                            gsap.delayedCall(3.4, () => {
+                                gsap.to([kickerTop, word1El, word2El, accentLine], {
+                                    opacity: 0,
+                                    filter: 'blur(8px)',
+                                    y: -10,
+                                    duration: 0.9,
+                                    ease: 'power2.in',
+                                    onComplete: () => {
+                                        gsap.set([word1El, word2El], { opacity: 1, filter: 'blur(0px)', y: 0 });
+                                        playPullbackShot();
+                                    }
+                                });
+                            });
+                        }
+                    }
+                });
+
+                // Alejamiento continuo desde adentro hacia afuera
+                masterTl.to(camera.position, {
+                    x: 0,
+                    y: 358,
+                    z: 845,
+                    duration: 10.6,
+                    ease: 'power2.inOut'
+                }, 0);
+
+                masterTl.to(lookTarget, {
+                    x: 0,
+                    y: 18,
+                    z: 0,
+                    duration: 10.6,
+                    ease: 'power2.inOut'
+                }, 0);
+
+                // FASE 1 (Mientras sale desde adentro): Frase previa con barrido leve de los 6 colores -> negro
+                animateCharsWithSixColors(allIntroChars, masterTl, 0.45, 0.032, 0.08);
+
+                // Salida suave de la frase previa mientras se abre el plano aéreo
+                masterTl.to(introPhrase, {
+                    opacity: 0,
+                    y: -18,
+                    scale: 1.04,
+                    filter: 'blur(8px)',
+                    duration: 0.95,
+                    ease: 'power2.in'
+                }, 3.85);
+
+                // FASE 2: Aparición principal de URDIMBRE PEATONAL
+                masterTl.to(kickerTop, {
+                    opacity: 0.78,
+                    y: 0,
+                    letterSpacing: '5px',
+                    duration: 1.3,
+                    ease: 'expo.out'
+                }, 4.85);
+
+                // Cierre progresivo del interletraje mientras las letras entran en ola con los 6 colores -> negro
+                masterTl.to([word1El, word2El], {
+                    letterSpacing: '-0.02em',
+                    duration: 2.1,
+                    ease: 'expo.out'
+                }, 4.95);
+
+                animateCharsWithSixColors(mainChars1, masterTl, 4.95, 0.055, 0.16);
+                animateCharsWithSixColors(mainChars2, masterTl, 5.35, 0.055, 0.16);
+
+                // Línea inferior de los 6 colores desplegándose desde el centro
+                masterTl.to(accentLine, {
+                    opacity: 1,
+                    scaleX: 1,
+                    duration: 1.35,
+                    ease: 'expo.out'
+                }, 5.85);
+            }
+
+            function applyTheme() {
+                document.body.classList.toggle('dark-mode', !isLightMode);
+                btnTheme.innerText = isLightMode ? 'Fondo Oscuro' : 'Fondo Claro';
+
+                scene.fog.color.setHex(isLightMode ? 0xf4f3ef : 0x050507);
+                gridLight.visible = isLightMode;
+                gridDark.visible = !isLightMode;
+
+                cadMat.color.setHex(isLightMode ? 0x181a20 : 0x8f96a8);
+                cadMat.opacity = isLightMode ? 0.85 : 0.75;
+                cadSubMat.color.setHex(isLightMode ? 0x525665 : 0x4b5162);
+                cadSubMat.opacity = isLightMode ? 0.42 : 0.34;
+
+                const blend = isLightMode ? THREE.NormalBlending : THREE.AdditiveBlending;
+
+                cornerNodes.forEach(cn => {
+                    const col = getActiveCol(cn.id);
+                    cn.dot.material.color.setHex(col);
+                    cn.ring.material.color.setHex(col);
+                    const s = isLightMode ? 1.2 : 1.0;
+                    cn.dot.scale.set(s, s, s);
+                    drawSpriteLabel(cn.canvas, cn.id);
+                    cn.tex.needsUpdate = true;
+                });
+
+                threadBundles.forEach(tb => {
+                    const col = getActiveCol(tb.cornerId);
+                    tb.baseLine.material.color.setHex(col);
+                    tb.baseLine.material.blending = blend;
+                    tb.baseLine.material.opacity = isLightMode ? 0.42 : 0.18;
+                    tb.baseLine.material.needsUpdate = true;
+
+                    tb.companionLine.visible = isLightMode;
+                    tb.companionLine.material.color.setHex(col);
+
+                    tb.pulseLine.material.color.setHex(col);
+                    tb.pulseLine.material.blending = blend;
+                    tb.pulseLine.material.needsUpdate = true;
+
+                    tb.companionPulse.visible = isLightMode;
+                });
+
+                const finalCol = getBaseTextColor();
+                allMainChars.forEach(ch => { ch.style.color = finalCol; });
+                redrawGroundLabels();
+            }
+
+            document.fonts.ready.then(() => {
+                applyTheme();
+                playPullbackShot();
+            });
+
+            // BUCLE PRINCIPAL: GIRO, TEJIDO PROGRESIVO, PULSOS VIAJEROS Y ONDULACIÓN ORGÁNICA REAL
+            const clock = new THREE.Clock();
+            function animate() {
+                requestAnimationFrame(animate);
+                const elapsed = clock.getElapsedTime();
+
+                mainGroup.rotation.y += 0.0022;
+
+                cornerNodes.forEach(cn => {
+                    cn.sprite.position.y = 38 + Math.sin(elapsed * 2 + cn.phase) * 2.5;
+                    const rs = 1 + Math.sin(elapsed * 2.4 + cn.phase) * 0.22;
+                    cn.ring.scale.set(rs, rs, 1);
+                });
+
+                const pulseSpan = isLightMode ? 24 : 16;
+
+                for (let i = 0; i < threadBundles.length; i++) {
+                    const tb = threadBundles[i];
+
+                    // 1. Movimiento orgánico real en los vértices del arco (anclado firme en ambas esquinas)
+                    const baseArr = tb.baseGeo.attributes.position.array;
+                    const pulseArr = tb.pulseGeo.attributes.position.array;
+                    const orig = tb.origPositions;
+                    const nPts = tb.totalPoints;
+                    const waveTime = elapsed * tb.swayFreq + tb.swayPhase;
+
+                    for (let j = 1; j < nPts - 1; j++) {
+                        const t = j / (nPts - 1);
+                        const env = Math.sin(t * Math.PI);
+                        const idx3 = j * 3;
+                        const dx = Math.sin(waveTime + t * 5.2) * tb.swayAmpXZ * env;
+                        const dy = Math.cos(waveTime * 1.15 + t * 4.0) * tb.swayAmpY * env;
+                        const dz = Math.cos(waveTime * 0.9 + t * 5.8) * tb.swayAmpXZ * env;
+
+                        baseArr[idx3]     = pulseArr[idx3]     = orig[idx3] + dx;
+                        baseArr[idx3 + 1] = pulseArr[idx3 + 1] = orig[idx3 + 1] + dy;
+                        baseArr[idx3 + 2] = pulseArr[idx3 + 2] = orig[idx3 + 2] + dz;
+                    }
+                    tb.baseGeo.attributes.position.needsUpdate = true;
+                    tb.pulseGeo.attributes.position.needsUpdate = true;
+
+                    // 2. Crecimiento progresivo de la hebra base igual al real
+                    if (tb.baseCurrent < nPts) {
+                        tb.baseCurrent += tb.baseSpeed * globalSpeed * 1.35;
+                        tb.baseGeo.setDrawRange(0, Math.min(nPts, Math.floor(tb.baseCurrent)));
+                    }
+
+                    // 3. Pulso viajero luminoso continuo recorriendo la onda
+                    tb.pulseCurrent += tb.pulseSpeed * globalSpeed * 1.35;
+                    if (tb.pulseCurrent > nPts + pulseSpan + 6) {
+                        tb.pulseCurrent = 0;
+                    }
+                    let start = Math.floor(tb.pulseCurrent - pulseSpan);
+                    let count = pulseSpan;
+                    if (start < 0) { count += start; start = 0; }
+                    tb.pulseGeo.setDrawRange(Math.max(0, start), Math.max(0, count));
+                }
+
+                camera.lookAt(lookTarget);
+                renderer.render(scene, camera);
+            }
+            animate();
+
+            // Controles rápidos
+            btnReplay.addEventListener('click', playPullbackShot);
+
+            btnLoop.addEventListener('click', () => {
+                autoLoop = !autoLoop;
+                btnLoop.innerText = autoLoop ? '∞ Bucle: Sí' : '∞ Bucle: No';
+            });
+
+            btnTheme.addEventListener('click', () => {
+                isLightMode = !isLightMode;
+                applyTheme();
+            });
+
+            btnHideUi.addEventListener('click', () => {
+                miniControls.classList.add('ui-hidden');
+            });
+
+            window.addEventListener('keydown', (e) => {
+                const k = e.key.toLowerCase();
+                if (k === 'h') miniControls.classList.toggle('ui-hidden');
+                if (k === 'r') playPullbackShot();
+                if (k === 't') { isLightMode = !isLightMode; applyTheme(); }
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        });
+    </script>
+</body>
+</html>
