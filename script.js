@@ -16,12 +16,28 @@ document.addEventListener('DOMContentLoaded', () => {
     const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 3200);
     camera.position.set(-420, 45, 230);
 
-    // --- ALINEACIÓN ÓPTICA DEL 3D RESPECTO AL PANEL IZQUIERDO (350px) ---
-    function updateCameraOffset() {
-        const offset = window.innerWidth > 768 ? -175 : 0;
-        camera.setViewOffset(window.innerWidth, window.innerHeight, offset, 0, window.innerWidth, window.innerHeight);
+    // --- ALINEACIÓN ÓPTICA DEL 3D RESPECTO AL PANEL IZQUIERDO (350px o COLAPSADO) ---
+    let isSidebarCollapsed = false;
+    const cameraOffsetState = { x: window.innerWidth > 768 ? -175 : 0 };
+
+    function updateCameraOffset(animateSlide = false) {
+        const targetOffset = window.innerWidth > 768 ? (isSidebarCollapsed ? -28 : -175) : 0;
+        if (animateSlide && typeof gsap !== 'undefined') {
+            gsap.killTweensOf(cameraOffsetState);
+            gsap.to(cameraOffsetState, {
+                x: targetOffset,
+                duration: 0.45,
+                ease: "expo.out",
+                onUpdate: () => {
+                    camera.setViewOffset(window.innerWidth, window.innerHeight, cameraOffsetState.x, 0, window.innerWidth, window.innerHeight);
+                }
+            });
+        } else {
+            cameraOffsetState.x = targetOffset;
+            camera.setViewOffset(window.innerWidth, window.innerHeight, targetOffset, 0, window.innerWidth, window.innerHeight);
+        }
     }
-    updateCameraOffset();
+    updateCameraOffset(false);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -99,6 +115,11 @@ document.addEventListener('DOMContentLoaded', () => {
     let hoveredTarget = null;
     let highlightedCornerId = null;
     let highlightedBaseLine = null;
+    let pinnedCornerId = null;
+    let pinnedCornerCity = null;
+    let clickRippleA = null;
+    let clickRippleB = null;
+    let selectedHaloRing = null;
 
     const clock = new THREE.Clock();
     const raycaster = new THREE.Raycaster();
@@ -111,6 +132,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const ttTitle = document.getElementById('tt-title');
     const ttMetrics = document.getElementById('tt-metrics');
     const ttData = document.getElementById('tt-data');
+    const ttClickHint = document.getElementById('tt-click-hint');
+    const ttClickHintText = document.getElementById('tt-click-hint-text');
 
     const skipIntroBtn = document.getElementById('skip-intro');
     const waveGuidePopup = document.getElementById('wave-guide-popup');
@@ -162,6 +185,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // --- GESTIÓN DEL POP-UP EXPLICATIVO DE ONDAS Y ALTURAS ---
     function openWaveGuide() {
         if (!waveGuidePopup) return;
+        if (typeof closeCornerDetailDrawer === 'function') closeCornerDetailDrawer();
         waveGuidePopup.classList.add('visible');
     }
 
@@ -207,7 +231,7 @@ document.addEventListener('DOMContentLoaded', () => {
         valpo: {
             subtitle: "Plaza Sotomayor • Valparaíso",
             leyendaTitle: "PLAZA SOTOMAYOR · VALPARAÍSO",
-            leyendaDesc: "12.299 personas contadas • Pasa el cursor sobre las ondas.",
+            leyendaDesc: "Pasa el cursor por las ondas o haz clic en cualquier esquina.",
             cornersTitle: "Las 6 Esquinas",
             scenariosTitle: "Recorridos más Comunes",
             frictionsTitle: "Dificultades al Caminar",
@@ -409,7 +433,7 @@ document.addEventListener('DOMContentLoaded', () => {
         baires: {
             subtitle: "Plaza de Mayo • Buenos Aires",
             leyendaTitle: "PLAZA DE MAYO · BUENOS AIRES",
-            leyendaDesc: "3.639 personas contadas • Pasa el cursor sobre las ondas.",
+            leyendaDesc: "Pasa el cursor por las ondas o haz clic en cualquier esquina.",
             cornersTitle: "Las 6 Esquinas",
             scenariosTitle: "Recorridos más Comunes",
             frictionsTitle: "Dificultades al Caminar",
@@ -609,9 +633,9 @@ document.addEventListener('DOMContentLoaded', () => {
         },
 
         fusion: {
-            subtitle: "Suma Chile + Argentina • 15.938 personas",
+            subtitle: "Chile y Argentina unidos en una misma vista",
             leyendaTitle: "FUSIÓN · CHILE + ARGENTINA",
-            leyendaDesc: "15.938 personas sumadas • Compara ambas plazas en el menú.",
+            leyendaDesc: "Ambas plazas unidas • Haz clic en cualquier esquina para comparar.",
             cornersTitle: "Esquinas Sumadas",
             scenariosTitle: "Qué Tienen en Común",
             frictionsTitle: "Diferencias entre Ciudades",
@@ -826,9 +850,26 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderCornerTooltip(cornerId, mode = 'wave', targetCornerId = null, forcedCity = null) {
         const g = cornerGeometry[cornerId];
         if (!g) return;
-        const hex = getCornerActiveHex(cornerId);
 
+        // Si esta misma esquina ya tiene su ficha profunda abierta al hacer clic, no duplicar el cuadro encima
+        if (mode === 'corner' && pinnedCornerId && String(pinnedCornerId) === String(cornerId)) {
+            tooltip.classList.remove('visible');
+            return;
+        }
+
+        const hex = getCornerActiveHex(cornerId);
         maybeTriggerFirstHoverGuide();
+
+        // En esquinas mostramos vista previa compacta estilo Misael; en ondas conservamos la pestaña completa
+        tooltip.classList.toggle('is-compact-corner', mode === 'corner');
+        if (ttClickHint) {
+            ttClickHint.classList.remove('hidden');
+            if (ttClickHintText) {
+                ttClickHintText.innerText = mode === 'corner'
+                    ? 'Haz clic en el círculo para ver ficha completa y gráficos'
+                    : 'Haz clic para abrir el análisis profundo de su esquina';
+            }
+        }
 
         if (territoryMode === 'fusion') {
             const cf = DATASETS.fusion.corners[cornerId];
@@ -920,6 +961,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderSpecialTooltip(ud) {
         const ds = DATASETS[territoryMode];
         ttBadge.style.color = '#fff';
+        tooltip.classList.remove('is-compact-corner');
+        if (ttClickHint) ttClickHint.classList.add('hidden');
 
         maybeTriggerFirstHoverGuide();
 
@@ -1204,6 +1247,49 @@ document.addEventListener('DOMContentLoaded', () => {
             hitboxes.push(hitbox);
             scenarioHitboxes[sKey] = hitbox;
         });
+
+        // Anillos 3D de onda expansiva al hacer clic sobre el círculo de una esquina + halo de selección activa
+        const rippleGeo = new THREE.RingGeometry(7.2, 10.2, 48);
+        const makeRippleMesh = () => {
+            const mat = new THREE.MeshBasicMaterial({
+                color: 0x27a2b9,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false
+            });
+            const mesh = new THREE.Mesh(rippleGeo, mat);
+            mesh.rotation.x = Math.PI / 2;
+            mesh.position.y = 1.25;
+            mesh.visible = false;
+            effectsGroup.add(mesh);
+            return mesh;
+        };
+        clickRippleA = makeRippleMesh();
+        clickRippleB = makeRippleMesh();
+
+        // Halo orbital punteado que gira alrededor del círculo de la esquina seleccionada
+        const haloGroup = new THREE.Group();
+        const segCount = 8;
+        for (let s = 0; s < segCount; s++) {
+            const thetaStart = (s / segCount) * Math.PI * 2;
+            const thetaLen = (Math.PI * 2 / segCount) * 0.58;
+            const segGeo = new THREE.RingGeometry(15.5, 18.2, 10, 1, thetaStart, thetaLen);
+            const segMat = new THREE.MeshBasicMaterial({
+                color: 0x27a2b9,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.85,
+                depthWrite: false
+            });
+            const segMesh = new THREE.Mesh(segGeo, segMat);
+            segMesh.rotation.x = Math.PI / 2;
+            haloGroup.add(segMesh);
+        }
+        haloGroup.position.y = 1.15;
+        haloGroup.visible = false;
+        effectsGroup.add(haloGroup);
+        selectedHaloRing = haloGroup;
     }
 
     // --- SELECCIÓN PONDERADA POR FLUJO PEATONAL DE CADA CIUDAD ---
@@ -1857,7 +1943,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // =========================================================================
     const sidebarSubtitle = document.getElementById('sidebar-subtitle');
     const leyendaTitle = document.getElementById('leyenda-title');
-    const leyendaDesc = document.getElementById('leyenda-desc');
+    const leyendaDesc = document.getElementById('leyenda-desc-text') || document.getElementById('leyenda-desc');
     const titleCorners = document.getElementById('title-corners');
     const titleScenarios = document.getElementById('title-scenarios');
     const titleFrictions = document.getElementById('title-frictions');
@@ -2098,6 +2184,8 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         setWaveHighlight(highlightedCornerId, highlightedBaseLine);
+        if (typeof syncCollapsedRailUI === 'function') syncCollapsedRailUI();
+        if (pinnedCornerId && typeof refreshPinnedCornerColors === 'function') refreshPinnedCornerColors();
     }
 
     if (btnTheme) {
@@ -2241,9 +2329,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const ttW = tooltip.offsetWidth || 350;
         const ttH = tooltip.offsetHeight || 260;
         const guideOpen = waveGuidePopup && waveGuidePopup.classList.contains('visible');
-        const rightMargin = (guideOpen && event.clientY < 370) ? 395 : 22;
+        const drawerEl = document.getElementById('corner-detail-drawer');
+        const drawerOpen = drawerEl && drawerEl.classList.contains('visible');
+        const rightMargin = drawerOpen ? 432 : ((guideOpen && event.clientY < 410) ? 395 : 22);
+        const minLeft = isSidebarCollapsed ? 78 : 365;
 
-        const maxLeft = Math.max(365, window.innerWidth - ttW - rightMargin);
+        const maxLeft = Math.max(minLeft, window.innerWidth - ttW - rightMargin);
         const maxTop = window.innerHeight - ttH - 22;
         tooltip.style.left = Math.max(12, Math.min(event.clientX + 16, maxLeft)) + 'px';
         tooltip.style.top = Math.max(12, Math.min(event.clientY + 16, maxTop)) + 'px';
@@ -2321,7 +2412,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             });
         } else {
-            setWaveHighlight(null, null);
+            setWaveHighlight(pinnedCornerId || null, null);
+        }
+        if (pinnedCornerId && typeof openCornerDetailDrawer === 'function') {
+            pinnedCornerCity = null;
+            openCornerDetailDrawer(pinnedCornerId, null, false);
         }
 
         if (typeof gsap !== 'undefined') {
@@ -2449,8 +2544,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const elapsed = clock.getElapsedTime();
 
-        if (!hoveredTarget && !isFlipping && !activeScenario) {
+        if (!hoveredTarget && !pinnedCornerId && !isFlipping && !activeScenario) {
             mainGroup.rotation.y += 0.00072;
+        }
+
+        if (selectedHaloRing && selectedHaloRing.visible) {
+            selectedHaloRing.rotation.y += 0.016;
+            const hs = 1 + Math.sin(elapsed * 3.1) * 0.055;
+            selectedHaloRing.scale.set(hs, 1, hs);
         }
 
         for (let key in cornerNodes) {
@@ -2562,10 +2663,11 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             if (hoveredTarget) {
                 for (let k in cornerNodes) {
-                    gsap.to(cornerNodes[k].dot.scale, { x: defaultDotScale, y: defaultDotScale, z: defaultDotScale, duration: 0.3, ease: "power2.out" });
+                    const restScale = (pinnedCornerId && String(pinnedCornerId) === String(k)) ? 2.15 : defaultDotScale;
+                    gsap.to(cornerNodes[k].dot.scale, { x: restScale, y: restScale, z: restScale, duration: 0.3, ease: "power2.out" });
                 }
                 hoveredTarget = null;
-                setWaveHighlight(null, null);
+                setWaveHighlight(pinnedCornerId || null, null);
                 container.style.cursor = 'default';
                 tooltip.classList.remove('visible');
             }
@@ -2635,7 +2737,7 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.addEventListener('mouseleave', function () {
             if (isIntroPlaying || !controls.enabled) return;
             if (!hoveredTarget) {
-                setWaveHighlight(null, null);
+                setWaveHighlight(pinnedCornerId || null, null);
             }
         });
     });
@@ -2663,6 +2765,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 cornerNodes[id].vAnchor.visible = isActivating;
                 cornerNodes[id].bAnchor.visible = isActivating;
                 cornerNodes[id].ring.visible = isActivating;
+                if (!isActivating && pinnedCornerId && String(pinnedCornerId) === String(id) && typeof closeCornerDetailDrawer === 'function') {
+                    closeCornerDetailDrawer();
+                }
                 focusX = cornerGeometry[id].x;
                 focusZ = cornerGeometry[id].z;
             }
@@ -2793,20 +2898,20 @@ document.addEventListener('DOMContentLoaded', () => {
     // =========================================================================
     const CORNER_ANALYTICS = {
         valpo: {
-            1: { id: 1, city: 'valpo', cityLabel: 'Valparaíso', short: 'Calle Blanco', rankTitle: 'Calle Blanco (Paraderos) · Esquina 1', total: 2650, min: 100, flow: 26.5, pause: 7.1, jaywalk: 19, veh: 16.0, waitMax: 8, note: 'Mayor volumen total en Chile; paradero principal de micros.' },
-            2: { id: 2, city: 'valpo', cityLabel: 'Valparaíso', short: 'Salida Metro Puerto', rankTitle: 'Salida Metro Puerto · Esquina 2', total: 2350, min: 89, flow: 26.4, pause: 9.0, jaywalk: 27, veh: 14.2, waitMax: 0, note: 'Descarga en pulsos cada vez que llega un tren a Estación Puerto.' },
-            3: { id: 3, city: 'valpo', cityLabel: 'Valparaíso', short: 'Cochrane Norte', rankTitle: 'Cochrane Norte (Locales) · Esquina 3', total: 1953, min: 90, flow: 21.7, pause: 11.1, jaywalk: 43, veh: 11.1, waitMax: 19, note: 'Mayor detención en Sotomayor: hasta 19 esperando locomoción.' },
-            4: { id: 4, city: 'valpo', cityLabel: 'Valparaíso', short: 'Cochrane Sur', rankTitle: 'Cochrane Sur (Cruce) · Esquina 4', total: 1800, min: 90, flow: 20.0, pause: 9.1, jaywalk: 56, veh: 9.5, waitMax: 13, note: 'Récord absoluto de cruce fuera del paso de cebra (56%).' },
-            5: { id: 5, city: 'valpo', cityLabel: 'Valparaíso', short: 'Calle Prat', rankTitle: 'Calle Prat (Bancos) · Esquina 5', total: 1872, min: 80, flow: 23.4, pause: 5.1, jaywalk: 44, veh: 10.1, waitMax: 0, note: 'Eje financiero y de trámites; paso directo casi sin pausa.' },
-            6: { id: 6, city: 'valpo', cityLabel: 'Valparaíso', short: 'Edificio Armada', rankTitle: 'Edificio Armada · Esquina 6', total: 1674, min: 90, flow: 18.6, pause: 5.4, jaywalk: 49, veh: 8.4, waitMax: 0, note: 'Explanada abierta frente a la Armada; 49% corta en diagonal.' }
+            1: { id: 1, city: 'valpo', cityLabel: 'Valparaíso', role: 'paradero', placeTag: 'Paradero de micros', short: 'Calle Blanco', rankTitle: 'Calle Blanco (Paraderos) · Esquina 1', total: 2650, min: 100, flow: 26.5, pause: 7.1, jaywalk: 19, veh: 16.0, waitMax: 8, note: 'Es por donde pasa más gente en Chile y tiene el paradero principal.' },
+            2: { id: 2, city: 'valpo', cityLabel: 'Valparaíso', role: 'paseo', placeTag: 'Salida del Metro', short: 'Salida Metro Puerto', rankTitle: 'Salida Metro Puerto · Esquina 2', total: 2350, min: 89, flow: 26.4, pause: 9.0, jaywalk: 27, veh: 14.2, waitMax: 0, note: 'Se llena de golpe cada vez que llega un tren a la estación.' },
+            3: { id: 3, city: 'valpo', cityLabel: 'Valparaíso', role: 'paradero', placeTag: 'Locales y paradero', short: 'Cochrane Norte', rankTitle: 'Cochrane Norte (Locales) · Esquina 3', total: 1953, min: 90, flow: 21.7, pause: 11.1, jaywalk: 43, veh: 11.1, waitMax: 19, note: 'Donde más gente frena en Valparaíso: se juntan largas filas esperando micro.' },
+            4: { id: 4, city: 'valpo', cityLabel: 'Valparaíso', role: 'paradero', placeTag: 'Paradero y cruce', short: 'Cochrane Sur', rankTitle: 'Cochrane Sur (Cruce) · Esquina 4', total: 1800, min: 90, flow: 20.0, pause: 9.1, jaywalk: 56, veh: 9.5, waitMax: 13, note: 'Más de la mitad (56%) cruza directo por mitad de la calle entre los autos.' },
+            5: { id: 5, city: 'valpo', cityLabel: 'Valparaíso', role: 'oficinas', placeTag: 'Bancos y trámites', short: 'Calle Prat', rankTitle: 'Calle Prat (Bancos) · Esquina 5', total: 1872, min: 80, flow: 23.4, pause: 5.1, jaywalk: 44, veh: 10.1, waitMax: 0, note: 'Sector de bancos y oficinas: casi nadie se queda parado, todos van apurados.' },
+            6: { id: 6, city: 'valpo', cityLabel: 'Valparaíso', role: 'oficinas', placeTag: 'Frente a la Armada', short: 'Edificio Armada', rankTitle: 'Edificio Armada · Esquina 6', total: 1674, min: 90, flow: 18.6, pause: 5.4, jaywalk: 49, veh: 8.4, waitMax: 0, note: 'Zona abierta frente a la Armada donde casi la mitad corta camino en diagonal.' }
         },
         baires: {
-            1: { id: 1, city: 'baires', cityLabel: 'Buenos Aires', short: 'Calle Balcarce', rankTitle: 'Calle Balcarce (Casa Rosada) · Esquina 1', total: 625, min: 40, flow: 15.6, pause: 7.9, jaywalk: 16, veh: 6.2, waitMax: 0, note: 'Borde sur de Casa Rosada; cruce más ordenado del estudio (16%).' },
-            2: { id: 2, city: 'baires', cityLabel: 'Buenos Aires', short: 'Banco Nación', rankTitle: 'Banco Nación (Paraderos) · Esquina 2', total: 598, min: 40, flow: 15.0, pause: 22.9, jaywalk: 17, veh: 8.4, waitMax: 7, note: 'Alta espera por semáforos largos y colectivos en Av. Rivadavia.' },
-            3: { id: 3, city: 'baires', cityLabel: 'Buenos Aires', short: 'Calle Reconquista', rankTitle: 'Calle Reconquista (Oficinas) · Esquina 3', total: 1235, min: 40, flow: 30.9, pause: 13.0, jaywalk: 20, veh: 13.4, waitMax: 10, note: 'Récord de ritmo de ambos países: 30,9 personas por minuto.' },
-            4: { id: 4, city: 'baires', cityLabel: 'Buenos Aires', short: 'Calle Defensa', rankTitle: 'Calle Defensa (Sur) · Esquina 4', total: 389, min: 30, flow: 13.0, pause: 9.5, jaywalk: 23, veh: 13.0, waitMax: 14, note: 'Salida hacia San Telmo con hasta 14 personas esperando bus.' },
-            5: { id: 5, city: 'baires', cityLabel: 'Buenos Aires', short: 'Bolívar Sur', rankTitle: 'Calle Bolívar (Cabildo) · Esquina 5', total: 505, min: 30, flow: 16.8, pause: 6.5, jaywalk: 24, veh: 16.8, waitMax: 0, note: 'Junto al Cabildo; mayor tráfico vehicular y cruce libre de Bs. As.' },
-            6: { id: 6, city: 'baires', cityLabel: 'Buenos Aires', short: 'Catedral y Subte', rankTitle: 'Catedral y Salida Subte · Esquina 6', total: 287, min: 30, flow: 9.6, pause: 26.1, jaywalk: 18, veh: 9.5, waitMax: 0, note: 'Récord de detención (26,1%) por grupos turísticos y salidas de Subte.' }
+            1: { id: 1, city: 'baires', cityLabel: 'Buenos Aires', role: 'oficinas', placeTag: 'Junto a Casa Rosada', short: 'Calle Balcarce', rankTitle: 'Calle Balcarce (Casa Rosada) · Esquina 1', total: 625, min: 40, flow: 15.6, pause: 7.9, jaywalk: 16, veh: 6.2, waitMax: 0, note: 'Al lado de la Casa Rosada: es la esquina donde más se respeta el semáforo.' },
+            2: { id: 2, city: 'baires', cityLabel: 'Buenos Aires', role: 'paradero', placeTag: 'Paradero de buses', short: 'Banco Nación', rankTitle: 'Banco Nación (Paraderos) · Esquina 2', total: 598, min: 40, flow: 15.0, pause: 22.9, jaywalk: 17, veh: 8.4, waitMax: 7, note: 'Mucha gente se detiene aquí a esperar el semáforo largo o el colectivo.' },
+            3: { id: 3, city: 'baires', cityLabel: 'Buenos Aires', role: 'paradero', placeTag: 'Oficinas y buses', short: 'Calle Reconquista', rankTitle: 'Calle Reconquista (Oficinas) · Esquina 3', total: 1235, min: 40, flow: 30.9, pause: 13.0, jaywalk: 20, veh: 13.4, waitMax: 10, note: 'La esquina con más gente por minuto de todo el estudio (31 personas/min).' },
+            4: { id: 4, city: 'baires', cityLabel: 'Buenos Aires', role: 'paradero', placeTag: 'Paradero hacia el sur', short: 'Calle Defensa', rankTitle: 'Calle Defensa (Sur) · Esquina 4', total: 389, min: 30, flow: 13.0, pause: 9.5, jaywalk: 23, veh: 13.0, waitMax: 14, note: 'Salida hacia San Telmo donde se forman filas de hasta 14 personas esperando bus.' },
+            5: { id: 5, city: 'baires', cityLabel: 'Buenos Aires', role: 'oficinas', placeTag: 'Junto al Cabildo', short: 'Bolívar Sur', rankTitle: 'Calle Bolívar (Cabildo) · Esquina 5', total: 505, min: 30, flow: 16.8, pause: 6.5, jaywalk: 24, veh: 16.8, waitMax: 0, note: 'Al lado del Cabildo: es la esquina con más autos y taxis de Plaza de Mayo.' },
+            6: { id: 6, city: 'baires', cityLabel: 'Buenos Aires', role: 'paseo', placeTag: 'Catedral y Subte', short: 'Catedral y Subte', rankTitle: 'Catedral y Salida Subte · Esquina 6', total: 287, min: 30, flow: 9.6, pause: 26.1, jaywalk: 18, veh: 9.5, waitMax: 0, note: 'Donde más gente se queda detenida (26%), mirando la plaza o saliendo del Subte.' }
         }
     };
 
@@ -2815,6 +2920,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function syncResetButtonVisibility() {
+        if (typeof syncCollapsedRailUI === 'function') syncCollapsedRailUI();
         if (!btnResetView) return;
         const allCornersOn = areAllSixCornersActive();
         const anyFrictionOn = frictions.vehiculos || frictions.personas || frictions.desorientacion;
@@ -2826,6 +2932,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (isIntroPlaying) finishIntro(false);
         closeFusionPrereqPopup();
         closeWaveGuide();
+        if (typeof closeCornerDetailDrawer === 'function') closeCornerDetailDrawer();
 
         if (currentMainView !== '3d') {
             switchMainView('3d');
@@ -2940,6 +3047,7 @@ document.addEventListener('DOMContentLoaded', () => {
             tooltip.classList.remove('visible');
             closeWaveGuide();
             closeFusionPrereqPopup();
+            if (typeof closeCornerDetailDrawer === 'function') closeCornerDetailDrawer();
             controls.enabled = false;
             if (viewName === 'comparador') renderComparator(true);
             if (viewName === 'radiografia') {
@@ -2947,6 +3055,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 animateSurveyBars();
             }
         } else {
+            if (typeof stopCapsuleTour === 'function') stopCapsuleTour();
             controls.enabled = !isIntroPlaying && !isFlipping;
         }
     }
@@ -2958,32 +3067,379 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // --- SECCIÓN 02: LÓGICA DEL COMPARADOR CARA A CARA (A vs B) ---
+    // =========================================================================
+    // SECCIÓN 02: COMPARADOR DE LAS 6 ESQUINAS EN LENGUAJE SIMPLE
+    // =========================================================================
+    const PAIR_VERDICTS = {
+        1: { eq: true, symbol: '=', title: 'Se parecen al cruzar', reason: 'En ambas plazas esta es la esquina más ordenada: casi todos esperan el semáforo y muy pocos cruzan por mitad de la calle (19% y 16%).' },
+        2: { eq: false, symbol: '≠', title: 'Cambian en la espera', reason: 'En la salida del Metro Puerto la gente sigue caminando rápido (solo 9% frena), mientras que frente al Banco Nación se detiene más del doble (23%) esperando cruzar.' },
+        3: { eq: true, symbol: '=', title: 'Las más movidas', reason: 'Las dos combinan muchos locales u oficinas con paraderos llenos, destacando Calle Reconquista como la esquina por donde pasa más gente por minuto.' },
+        4: { eq: false, symbol: '≠', title: 'Muy distintas al cruzar', reason: 'Aunque en ambas se junta casi la misma fila esperando micro o bus (13 y 14 personas), en Valparaíso más de la mitad se lanza a cruzar por la calle (56% frente a 23%).' },
+        5: { eq: true, symbol: '=', title: 'Paso rápido y autos', reason: 'Son esquinas de bancos y edificios públicos donde casi nadie se queda parado y pasan muchos autos y taxis seguido.' },
+        6: { eq: false, symbol: '≠', title: 'Paso rápido vs. paseo', reason: 'Frente a la Armada casi todos pasan de largo (5% frena), mientras que frente a la Catedral más de un cuarto de la gente se queda detenida (26%) paseando o mirando.' }
+    };
+
+    const capsuleStageSvg = document.getElementById('capsule-stage-svg');
+    const btnToggleCapsule = document.getElementById('btn-toggle-capsule');
+    const capsuleSlider = document.getElementById('capsule-slider');
+    const btnPairPrev = document.getElementById('btn-pair-prev');
+    const btnPairNext = document.getElementById('btn-pair-next');
+    const btnPairTour = document.getElementById('btn-pair-tour');
+
     const selectCompValpo = document.getElementById('select-comp-valpo');
     const selectCompBaires = document.getElementById('select-comp-baires');
     const compCardValpo = document.getElementById('comp-card-valpo');
     const compCardBaires = document.getElementById('comp-card-baires');
-    const compMirrorSvg = document.getElementById('comp-mirror-svg');
+    const compVerdictSymbol = document.getElementById('comp-verdict-symbol');
+    const compVerdictTitle = document.getElementById('comp-verdict-title');
     const compVerdictBadge = document.getElementById('comp-verdict-badge');
     const compButterflyRows = document.getElementById('comp-butterfly-rows');
     const compTakeawayBox = document.getElementById('comp-takeaway-box');
     const btnCompTo3D = document.getElementById('btn-comp-to-3d');
 
+    const capsuleState = { p: 0, focusBlend: 0 };
+    let capsuleFocusedPair = 0;
+    let capsuleSpeed = 1;
+    let capsuleTourTimer = null;
+
     function hexFromInt(num) {
         return '#' + num.toString(16).padStart(6, '0');
     }
 
-    function renderComparator(animateNow = true) {
+    function stopCapsuleTour() {
+        if (capsuleTourTimer) {
+            clearInterval(capsuleTourTimer);
+            capsuleTourTimer = null;
+        }
+        if (btnPairTour) {
+            btnPairTour.classList.remove('active');
+            btnPairTour.innerText = 'Recorrer una por una';
+        }
+    }
+
+    function updateCapsuleButtonLabel() {
+        if (!btnToggleCapsule) return;
+        btnToggleCapsule.innerText = capsuleState.p > 0.65
+            ? '◀ Juntar las 6 esquinas'
+            : '▶ Abrir las 6 esquinas';
+    }
+
+    function drawCapsuleSvg() {
+        if (!capsuleStageSvg) return;
+        const p = capsuleState.p;
+        const fb = capsuleState.focusBlend;
+        const cy = 152;
+        const cxCenter = 460;
+
+        const axisCol = isLightMode ? 'rgba(17,17,21,0.18)' : 'rgba(255,255,255,0.18)';
+        const shellStroke = isLightMode ? 'rgba(17,17,21,0.13)' : 'rgba(255,255,255,0.14)';
+        const shellFill = isLightMode ? 'rgba(17,17,21,0.025)' : 'rgba(255,255,255,0.025)';
+        const textMain = isLightMode ? '#111115' : '#f4f4f8';
+        const textSub = isLightMode ? '#52525e' : '#a8a8b8';
+        const badgeBg = isLightMode ? '#ffffff' : '#12121a';
+
+        const halfSpan = p * 356 * (1 - fb * 0.72);
+        const rxShell = 86;
+        let svgHtml = `
+            <rect x="${(cxCenter - halfSpan - rxShell).toFixed(1)}" y="${cy - rxShell}" width="${((halfSpan + rxShell) * 2).toFixed(1)}" height="${rxShell * 2}" rx="${rxShell}" fill="${shellFill}" stroke="${shellStroke}" stroke-width="1.4"/>
+            <line x1="36" y1="${cy}" x2="884" y2="${cy}" stroke="${axisCol}" stroke-dasharray="4 4" stroke-width="1.3"/>
+        `;
+
+        if (p < 0.18 && fb < 0.1) {
+            svgHtml += `<text x="${cxCenter}" y="30" text-anchor="middle" fill="${textSub}" font-size="10.5" font-weight="800">LAS 6 ESQUINAS ESTÁN JUNTAS AL CENTRO • PULSA «ABRIR» O MUEVE LA BARRA</text>`;
+        }
+
+        const order = [3, 1, 2, 5, 4, 6];
+        if (capsuleFocusedPair > 0) {
+            const idx = order.indexOf(capsuleFocusedPair);
+            if (idx > -1) {
+                order.splice(idx, 1);
+                order.push(capsuleFocusedPair);
+            }
+        }
+
+        order.forEach(k => {
+            const v = CORNER_ANALYTICS.valpo[k];
+            const b = CORNER_ANALYTICS.baires[k];
+            const verd = PAIR_VERDICTS[k];
+            const col = hexFromInt(isLightMode ? cornerGeometry[k].lightColor : cornerGeometry[k].color);
+
+            const spreadX = 105 + (k - 1) * 142;
+            const rawLocal = Math.min(1, Math.max(0, (p * 1.24) - ((k - 1) * 0.048)));
+            const easeP = rawLocal * rawLocal * (3 - 2 * rawLocal);
+            const baseX = cxCenter + (spreadX - cxCenter) * easeP;
+
+            let x = baseX;
+            let scale = 1;
+            let op = 1;
+
+            if (capsuleFocusedPair === k) {
+                x = baseX + (cxCenter - baseX) * fb;
+                scale = 1 + 0.38 * fb;
+                op = 1;
+            } else if (capsuleFocusedPair > 0) {
+                scale = 1 - 0.18 * fb;
+                op = Math.max(0.14, 1 - 0.84 * fb);
+            }
+
+            const rV = (20 + (v.flow / 31) * 44) * scale;
+            const rB = (20 + (b.flow / 31) * 44) * scale;
+            const hitR = Math.max(rV, rB) + 8;
+
+            const topSemi = `M ${(-rV).toFixed(1)} 0 A ${rV.toFixed(1)} ${rV.toFixed(1)} 0 0 1 ${rV.toFixed(1)} 0 Z`;
+            const botSemi = `M ${(-rB).toFixed(1)} 0 A ${rB.toFixed(1)} ${rB.toFixed(1)} 0 0 0 ${rB.toFixed(1)} 0 Z`;
+
+            let innerWaves = '';
+            if (easeP > 0.45 || (capsuleFocusedPair === k && fb > 0.3)) {
+                const wV = `M ${(-rV * 0.82).toFixed(1)} 0 C ${(-rV * 0.3).toFixed(1)} ${(-rV * 0.92).toFixed(1)}, ${(rV * 0.3).toFixed(1)} ${(-rV * 0.92).toFixed(1)}, ${(rV * 0.82).toFixed(1)} 0`;
+                const wB = `M ${(-rB * 0.82).toFixed(1)} 0 C ${(-rB * 0.3).toFixed(1)} ${(rB * 0.92).toFixed(1)}, ${(rB * 0.3).toFixed(1)} ${(rB * 0.92).toFixed(1)}, ${(rB * 0.82).toFixed(1)} 0`;
+                innerWaves = `
+                    <path d="${wV}" fill="none" stroke="${col}" stroke-width="2" class="svg-wave-pulse delay-${k % 3}"/>
+                    <path d="${wB}" fill="none" stroke="${col}" stroke-width="2" class="svg-wave-pulse delay-${(k + 1) % 3}"/>
+                `;
+            }
+
+            let labelsHtml = '';
+            const labelOp = capsuleFocusedPair === k ? Math.max(easeP, fb) : (easeP * (1 - fb));
+            if (labelOp > 0.25) {
+                const symCol = verd.eq ? (isLightMode ? '#0f7d94' : '#5cd3ea') : (isLightMode ? '#b81d43' : '#ff6b86');
+                const isFocusedFull = (capsuleFocusedPair === k && fb > 0.55);
+                const topTxt = isFocusedFull
+                    ? `▲ VALPARAÍSO · ${k}. ${v.short} (${fmtDec(v.flow)} por min · ${v.jaywalk}% cruza calle)`
+                    : `${k}. ${v.short}`;
+                const botTxt = isFocusedFull
+                    ? `▼ BUENOS AIRES · ${k}. ${b.short} (${fmtDec(b.flow)} por min · ${b.jaywalk}% cruza calle)`
+                    : `${b.short}`;
+
+                labelsHtml = `
+                    <g opacity="${labelOp.toFixed(2)}">
+                        <circle cx="0" cy="0" r="11" fill="${badgeBg}" stroke="${symCol}" stroke-width="1.8"/>
+                        <text x="0" y="3.8" text-anchor="middle" fill="${symCol}" font-size="11.5" font-weight="900">${verd.symbol}</text>
+                        <text x="0" y="${(-rV - 11).toFixed(1)}" text-anchor="middle" fill="${textMain}" font-size="${isFocusedFull ? '11' : '9.5'}" font-weight="800">${topTxt}</text>
+                        <text x="0" y="${(rB + 18).toFixed(1)}" text-anchor="middle" fill="${textSub}" font-size="${isFocusedFull ? '11' : '9.2'}" font-weight="700">${botTxt}</text>
+                    </g>
+                `;
+            }
+
+            svgHtml += `
+                <g class="cap-node-group" data-cap-pair="${k}" transform="translate(${x.toFixed(1)}, ${cy})" opacity="${op.toFixed(2)}">
+                    <circle class="cap-hit-ring" cx="0" cy="0" r="${hitR.toFixed(1)}" fill="transparent" stroke="${col}" stroke-opacity="0" stroke-width="1.4" stroke-dasharray="3 3"/>
+                    <path d="${topSemi}" fill="${col}" fill-opacity="${capsuleFocusedPair === 0 && p < 0.3 ? '0.16' : '0.28'}" stroke="${col}" stroke-width="2.1"/>
+                    <path d="${botSemi}" fill="${col}" fill-opacity="${capsuleFocusedPair === 0 && p < 0.3 ? '0.12' : '0.18'}" stroke="${col}" stroke-width="2.1" stroke-dasharray="5 2.5"/>
+                    ${innerWaves}
+                    ${labelsHtml}
+                </g>
+            `;
+        });
+
+        capsuleStageSvg.innerHTML = svgHtml;
+
+        capsuleStageSvg.querySelectorAll('.cap-node-group').forEach(node => {
+            node.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const clickedK = Number(node.getAttribute('data-cap-pair'));
+                stopCapsuleTour();
+                if (capsuleFocusedPair === clickedK) {
+                    focusCapsulePair(0);
+                } else {
+                    focusCapsulePair(clickedK);
+                }
+            });
+        });
+    }
+
+    function syncPairPillButtons() {
+        document.querySelectorAll('.pair-pill[data-focus-pair]').forEach(btn => {
+            btn.classList.toggle('active', Number(btn.dataset.focusPair) === capsuleFocusedPair);
+        });
+    }
+
+    function focusCapsulePair(pairNum, fromTour = false) {
+        if (!fromTour) stopCapsuleTour();
+        capsuleFocusedPair = pairNum;
+        syncPairPillButtons();
+
+        if (pairNum > 0) {
+            if (selectCompValpo) selectCompValpo.value = String(pairNum);
+            if (selectCompBaires) selectCompBaires.value = String(pairNum);
+            renderComparator(true, true);
+
+            if (typeof gsap !== 'undefined') {
+                gsap.killTweensOf(capsuleState);
+                gsap.to(capsuleState, {
+                    p: 1,
+                    focusBlend: 1,
+                    duration: 0.72 / capsuleSpeed,
+                    ease: 'expo.out',
+                    onUpdate: () => {
+                        if (capsuleSlider) capsuleSlider.value = String(Math.round(capsuleState.p * 1000));
+                        updateCapsuleButtonLabel();
+                        drawCapsuleSvg();
+                    }
+                });
+            } else {
+                capsuleState.p = 1;
+                capsuleState.focusBlend = 1;
+                if (capsuleSlider) capsuleSlider.value = '1000';
+                updateCapsuleButtonLabel();
+                drawCapsuleSvg();
+            }
+        } else {
+            renderComparator(false, true);
+            if (typeof gsap !== 'undefined') {
+                gsap.killTweensOf(capsuleState);
+                gsap.to(capsuleState, {
+                    p: capsuleState.p < 0.35 ? 1 : capsuleState.p,
+                    focusBlend: 0,
+                    duration: 0.65 / capsuleSpeed,
+                    ease: 'expo.out',
+                    onUpdate: () => {
+                        if (capsuleSlider) capsuleSlider.value = String(Math.round(capsuleState.p * 1000));
+                        updateCapsuleButtonLabel();
+                        drawCapsuleSvg();
+                    }
+                });
+            } else {
+                capsuleState.focusBlend = 0;
+                drawCapsuleSvg();
+            }
+        }
+    }
+
+    if (btnToggleCapsule) {
+        btnToggleCapsule.addEventListener('click', (e) => {
+            e.preventDefault();
+            stopCapsuleTour();
+            const targetP = capsuleState.p > 0.65 ? 0 : 1;
+            if (targetP === 0) {
+                capsuleFocusedPair = 0;
+                syncPairPillButtons();
+            }
+            if (typeof gsap !== 'undefined') {
+                gsap.killTweensOf(capsuleState);
+                gsap.to(capsuleState, {
+                    p: targetP,
+                    focusBlend: targetP === 0 ? 0 : capsuleState.focusBlend,
+                    duration: 1.15 / capsuleSpeed,
+                    ease: 'power3.inOut',
+                    onUpdate: () => {
+                        if (capsuleSlider) capsuleSlider.value = String(Math.round(capsuleState.p * 1000));
+                        updateCapsuleButtonLabel();
+                        drawCapsuleSvg();
+                    }
+                });
+            } else {
+                capsuleState.p = targetP;
+                capsuleState.focusBlend = 0;
+                if (capsuleSlider) capsuleSlider.value = String(targetP * 1000);
+                updateCapsuleButtonLabel();
+                drawCapsuleSvg();
+            }
+        });
+    }
+
+    if (capsuleSlider) {
+        capsuleSlider.addEventListener('input', () => {
+            stopCapsuleTour();
+            if (typeof gsap !== 'undefined') gsap.killTweensOf(capsuleState);
+            capsuleState.p = Number(capsuleSlider.value) / 1000;
+            if (capsuleState.p < 0.85 && capsuleFocusedPair > 0) {
+                capsuleFocusedPair = 0;
+                capsuleState.focusBlend = 0;
+                syncPairPillButtons();
+            }
+            updateCapsuleButtonLabel();
+            drawCapsuleSvg();
+        });
+    }
+
+    document.querySelectorAll('.cap-speed-btn').forEach(sBtn => {
+        sBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            capsuleSpeed = Number(sBtn.dataset.speed) || 1;
+            document.querySelectorAll('.cap-speed-btn').forEach(b => b.classList.toggle('active', b === sBtn));
+        });
+    });
+
+    document.querySelectorAll('.pair-pill[data-focus-pair]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            focusCapsulePair(Number(btn.dataset.focusPair));
+        });
+    });
+
+    if (btnPairPrev) {
+        btnPairPrev.addEventListener('click', (e) => {
+            e.preventDefault();
+            const nextP = capsuleFocusedPair <= 1 ? 6 : capsuleFocusedPair - 1;
+            focusCapsulePair(nextP);
+        });
+    }
+
+    if (btnPairNext) {
+        btnPairNext.addEventListener('click', (e) => {
+            e.preventDefault();
+            const nextP = capsuleFocusedPair >= 6 ? 1 : capsuleFocusedPair + 1;
+            focusCapsulePair(nextP);
+        });
+    }
+
+    if (btnPairTour) {
+        btnPairTour.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (capsuleTourTimer) {
+                stopCapsuleTour();
+                return;
+            }
+            btnPairTour.classList.add('active');
+            btnPairTour.innerText = '❚❚ Detener recorrido';
+            let stepPair = capsuleFocusedPair >= 1 && capsuleFocusedPair < 6 ? capsuleFocusedPair + 1 : 1;
+            focusCapsulePair(stepPair, true);
+            capsuleTourTimer = setInterval(() => {
+                stepPair = stepPair >= 6 ? 1 : stepPair + 1;
+                focusCapsulePair(stepPair, true);
+            }, Math.max(1300, Math.round(2500 / capsuleSpeed)));
+        });
+    }
+
+    function computeVerdictForPair(vId, bId) {
+        if (vId === bId && PAIR_VERDICTS[vId]) {
+            return PAIR_VERDICTS[vId];
+        }
+        const v = CORNER_ANALYTICS.valpo[vId];
+        const b = CORNER_ANALYTICS.baires[bId];
+        const jayDiff = Math.abs(v.jaywalk - b.jaywalk);
+        const pauseDiff = Math.abs(v.pause - b.pause);
+        const isEq = jayDiff <= 14 && pauseDiff <= 9;
+        return {
+            eq: isEq,
+            symbol: isEq ? '=' : '≠',
+            title: isEq ? 'Se comportan parecido' : 'Funcionan muy distinto',
+            reason: isEq
+                ? `${v.short} y ${b.short} tienen porcentajes parecidos de gente cruzando por la calle (${v.jaywalk}% y ${b.jaywalk}%) y de personas que se detienen (${fmtDec(v.pause)}% y ${fmtDec(b.pause)}%).`
+                : `${v.short} y ${b.short} son muy distintas: por mitad de la calle cruza un ${v.jaywalk}% frente a ${b.jaywalk}%, y se detiene un ${fmtDec(v.pause)}% frente a ${fmtDec(b.pause)}%.`
+        };
+    }
+
+    function renderComparator(animateNow = true, skipCapsuleSync = false) {
         if (!selectCompValpo || !selectCompBaires) return;
         const vId = Number(selectCompValpo.value) || 1;
         const bId = Number(selectCompBaires.value) || 1;
 
-        document.querySelectorAll('.pair-pill').forEach(btn => {
-            btn.classList.toggle('active', vId === bId && Number(btn.dataset.pair) === vId);
-        });
+        if (!skipCapsuleSync) {
+            if (vId === bId && capsuleFocusedPair !== 0) {
+                capsuleFocusedPair = vId;
+            } else if (vId !== bId) {
+                capsuleFocusedPair = 0;
+                capsuleState.focusBlend = 0;
+            }
+            syncPairPillButtons();
+            drawCapsuleSvg();
+        }
 
         const v = CORNER_ANALYTICS.valpo[vId];
         const b = CORNER_ANALYTICS.baires[bId];
+        const verd = computeVerdictForPair(vId, bId);
         const colV = hexFromInt(isLightMode ? cornerGeometry[vId].lightColor : cornerGeometry[vId].color);
         const colB = hexFromInt(isLightMode ? cornerGeometry[bId].lightColor : cornerGeometry[bId].color);
 
@@ -2991,7 +3447,7 @@ document.addEventListener('DOMContentLoaded', () => {
             compCardValpo.innerHTML = `
                 <div class="csm-big">
                     <strong id="comp-num-v" style="color:${colV}">${fmtDec(v.flow)} pers/min</strong>
-                    <span>${formatNumber(v.total)} en ${v.min} min</span>
+                    <span>${v.placeTag}</span>
                 </div>
                 <div>${v.note}</div>
             `;
@@ -3000,54 +3456,34 @@ document.addEventListener('DOMContentLoaded', () => {
             compCardBaires.innerHTML = `
                 <div class="csm-big">
                     <strong id="comp-num-b" style="color:${colB}">${fmtDec(b.flow)} pers/min</strong>
-                    <span>${formatNumber(b.total)} en ${b.min} min</span>
+                    <span>${b.placeTag}</span>
                 </div>
                 <div>${b.note}</div>
             `;
         }
 
-        // Firma de onda animada en espejo (con pulsos continuos como en el 3D)
-        if (compMirrorSvg) {
-            const axisCol = isLightMode ? 'rgba(17,17,21,0.22)' : 'rgba(255,255,255,0.22)';
-            const labelCol = isLightMode ? '#444450' : '#bbbbca';
-            const strandsV = Math.max(3, Math.round(v.flow / 4.2));
-            const strandsB = Math.max(3, Math.round(b.flow / 4.2));
-            let paths = `<line x1="18" y1="85" x2="302" y2="85" stroke="${axisCol}" stroke-dasharray="4 4" stroke-width="1.5"/>`;
-            paths += `<text x="22" y="18" fill="${labelCol}" font-size="9" font-weight="800">VALPO ↑ (${fmtDec(v.flow)}/min)</text>`;
-            paths += `<text x="22" y="162" fill="${labelCol}" font-size="9" font-weight="800">BS. AS. ↓ (${fmtDec(b.flow)}/min)</text>`;
-
-            for (let i = 0; i < strandsV; i++) {
-                const peak = 26 + (v.flow / 32) * 42 + (i - strandsV / 2) * 4.2;
-                const wobble = (v.jaywalk / 56) * 18 * ((i % 2 === 0) ? 1 : -1);
-                const d = `M 28 85 C ${105 + wobble} ${85 - peak}, ${215 - wobble} ${85 - peak}, 292 85`;
-                paths += `<path class="comp-arc-v" d="${d}" fill="none" stroke="${colV}" stroke-width="1.6" stroke-opacity="0.32"/>`;
-                paths += `<path class="comp-arc-v svg-wave-pulse delay-${i % 3}" d="${d}" fill="none" stroke="${colV}" stroke-width="2.4" stroke-linecap="round"/>`;
-            }
-            for (let i = 0; i < strandsB; i++) {
-                const peak = 24 + (b.flow / 32) * 42 + (i - strandsB / 2) * 4.2;
-                const wobble = (b.jaywalk / 56) * 18 * ((i % 2 === 0) ? -1 : 1);
-                const d = `M 28 85 C ${105 + wobble} ${85 + peak}, ${215 - wobble} ${85 + peak}, 292 85`;
-                paths += `<path class="comp-arc-b" d="${d}" fill="none" stroke="${colB}" stroke-width="1.6" stroke-opacity="0.32"/>`;
-                paths += `<path class="comp-arc-b svg-wave-pulse delay-${(i + 1) % 3}" d="${d}" fill="none" stroke="${colB}" stroke-width="2.4" stroke-linecap="round"/>`;
-            }
-            paths += `<circle cx="28" cy="85" r="5" fill="${colV}"/><circle cx="292" cy="85" r="5" fill="${colB}"/>`;
-            compMirrorSvg.innerHTML = paths;
+        if (compVerdictSymbol) {
+            compVerdictSymbol.innerText = verd.symbol;
+            compVerdictSymbol.classList.toggle('is-eq', verd.eq);
+            compVerdictSymbol.classList.toggle('is-neq', !verd.eq);
         }
-
+        if (compVerdictTitle) {
+            compVerdictTitle.innerText = verd.title;
+        }
         if (compVerdictBadge) {
             const ratio = v.flow >= b.flow
-                ? `Valpo +${Math.round(((v.flow - b.flow) / b.flow) * 100)}% ritmo`
-                : `Bs. As. +${Math.round(((b.flow - v.flow) / v.flow) * 100)}% ritmo`;
-            compVerdictBadge.innerText = Math.abs(v.flow - b.flow) < 1.2 ? 'Ritmo casi idéntico' : ratio;
+                ? `Pasa más gente en Valpo (+${Math.round(((v.flow - b.flow) / b.flow) * 100)}%)`
+                : `Pasa más gente en Bs. As. (+${Math.round(((b.flow - v.flow) / v.flow) * 100)}%)`;
+            compVerdictBadge.innerText = Math.abs(v.flow - b.flow) < 1.2 ? 'Pasa casi la misma gente' : ratio;
         }
 
         if (compButterflyRows) {
             const metrics = [
-                { name: 'Flujo (personas / min)', vVal: v.flow, bVal: b.flow, max: 32, fmt: x => fmtDec(x) + '/m' },
-                { name: 'Cruza por la calle (%)', vVal: v.jaywalk, bVal: b.jaywalk, max: 60, fmt: x => x + '%' },
-                { name: 'Personas que frenan (%)', vVal: v.pause, bVal: b.pause, max: 30, fmt: x => fmtDec(x) + '%' },
-                { name: 'Tráfico (autos / min)', vVal: v.veh, bVal: b.veh, max: 18, fmt: x => fmtDec(x) + '/m' },
-                { name: 'Espera máx. paradero', vVal: v.waitMax, bVal: b.waitMax, max: 20, fmt: x => x > 0 ? x + ' pers.' : 'Sin paradero' }
+                { name: 'Personas que pasan por min', vVal: v.flow, bVal: b.flow, max: 32, fmt: x => fmtDec(x) + '/min' },
+                { name: 'Cruzan por mitad de la calle', vVal: v.jaywalk, bVal: b.jaywalk, max: 60, fmt: x => x + '%' },
+                { name: 'Se detienen en la esquina', vVal: v.pause, bVal: b.pause, max: 30, fmt: x => fmtDec(x) + '%' },
+                { name: 'Autos y buses por minuto', vVal: v.veh, bVal: b.veh, max: 18, fmt: x => fmtDec(x) + '/min' },
+                { name: 'Fila más larga esperando bus', vVal: v.waitMax, bVal: b.waitMax, max: 20, fmt: x => x > 0 ? x + ' pers.' : 'Sin paradero' }
             ];
 
             compButterflyRows.innerHTML = metrics.map(m => {
@@ -3066,33 +3502,15 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (compTakeawayBox) {
-            const fasterCity = v.flow >= b.flow ? `${v.short} (Valparaíso, ${fmtDec(v.flow)}/min)` : `${b.short} (Buenos Aires, ${fmtDec(b.flow)}/min)`;
-            const riskDiff = v.jaywalk - b.jaywalk;
-            const riskPhrase = riskDiff > 8
-                ? `En ${v.short} el cruce fuera del paso de cebra es mucho más alto (${v.jaywalk}% frente a ${b.jaywalk}% en ${b.short}).`
-                : riskDiff < -5
-                    ? `En este cruce específico, ${b.short} supera levemente el cruce informal (${b.jaywalk}% vs ${v.jaywalk}%).`
-                    : `Ambas esquinas muestran una proporción cercana de cruces fuera del paso (${v.jaywalk}% vs ${b.jaywalk}%).`;
-            const pausePhrase = Math.abs(v.pause - b.pause) >= 7
-                ? (b.pause > v.pause
-                    ? ` Además, en Buenos Aires se detiene una proporción mucho mayor de personas (${fmtDec(b.pause)}% vs ${fmtDec(v.pause)}%).`
-                    : ` Además, en Valparaíso frena más gente en la vereda (${fmtDec(v.pause)}% vs ${fmtDec(b.pause)}%).`)
-                : ` La tasa de detención peatonal se mantiene equilibrada entre ambos accesos (${fmtDec(v.pause)}% y ${fmtDec(b.pause)}%).`;
-
-            compTakeawayBox.innerHTML = `<strong>Lectura comparada:</strong> El mayor ritmo de paso lo registra <strong>${fasterCity}</strong>. ${riskPhrase}${pausePhrase}`;
+            const fasterCity = v.flow >= b.flow ? `${v.short} en Valparaíso (${fmtDec(v.flow)} personas por minuto)` : `${b.short} en Buenos Aires (${fmtDec(b.flow)} personas por minuto)`;
+            compTakeawayBox.innerHTML = `<strong>En resumen (${verd.symbol} ${verd.title}):</strong> ${verd.reason} Si miramos dónde camina más gente seguida, gana <strong>${fasterCity}</strong>.`;
         }
 
-        // Animaciones GSAP al abrir o cambiar esquinas en el Comparador
         if (animateNow && typeof gsap !== 'undefined' && currentMainView === 'comparador') {
             const leftBars = compButterflyRows.querySelectorAll('.bf-fill-l');
             const rightBars = compButterflyRows.querySelectorAll('.bf-fill-r');
-            gsap.fromTo(leftBars, { scaleX: 0, transformOrigin: 'right center' }, { scaleX: 1, duration: 0.72, stagger: 0.055, ease: 'expo.out' });
-            gsap.fromTo(rightBars, { scaleX: 0, transformOrigin: 'left center' }, { scaleX: 1, duration: 0.72, stagger: 0.055, ease: 'expo.out' });
-
-            const arcs = compMirrorSvg ? compMirrorSvg.querySelectorAll('path') : [];
-            if (arcs.length) {
-                gsap.fromTo(arcs, { opacity: 0, scaleY: 0.25, transformOrigin: '50% 85px' }, { opacity: 1, scaleY: 1, duration: 0.65, stagger: 0.02, ease: 'back.out(1.4)' });
-            }
+            gsap.fromTo(leftBars, { scaleX: 0, transformOrigin: 'right center' }, { scaleX: 1, duration: 0.72, stagger: 0.05, ease: 'expo.out' });
+            gsap.fromTo(rightBars, { scaleX: 0, transformOrigin: 'left center' }, { scaleX: 1, duration: 0.72, stagger: 0.05, ease: 'expo.out' });
 
             const numElV = document.getElementById('comp-num-v');
             const numElB = document.getElementById('comp-num-b');
@@ -3100,32 +3518,34 @@ document.addEventListener('DOMContentLoaded', () => {
             gsap.to(counterObj, {
                 v: v.flow,
                 b: b.flow,
-                duration: 0.65,
+                duration: 0.6,
                 ease: 'power2.out',
                 onUpdate: () => {
                     if (numElV) numElV.innerText = fmtDec(counterObj.v) + ' pers/min';
                     if (numElB) numElB.innerText = fmtDec(counterObj.b) + ' pers/min';
                 }
             });
-
-            if (compTakeawayBox) {
-                gsap.fromTo(compTakeawayBox, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power2.out' });
-            }
         }
     }
 
-    document.querySelectorAll('.pair-pill').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const p = btn.dataset.pair;
-            if (selectCompValpo) selectCompValpo.value = p;
-            if (selectCompBaires) selectCompBaires.value = p;
-            renderComparator(true);
+    if (selectCompValpo) {
+        selectCompValpo.addEventListener('change', () => {
+            stopCapsuleTour();
+            const vVal = Number(selectCompValpo.value);
+            const bVal = Number(selectCompBaires ? selectCompBaires.value : 1);
+            if (vVal === bVal) focusCapsulePair(vVal);
+            else renderComparator(true, false);
         });
-    });
-
-    if (selectCompValpo) selectCompValpo.addEventListener('change', () => renderComparator(true));
-    if (selectCompBaires) selectCompBaires.addEventListener('change', () => renderComparator(true));
+    }
+    if (selectCompBaires) {
+        selectCompBaires.addEventListener('change', () => {
+            stopCapsuleTour();
+            const vVal = Number(selectCompValpo ? selectCompValpo.value : 1);
+            const bVal = Number(selectCompBaires.value);
+            if (vVal === bVal) focusCapsulePair(vVal);
+            else renderComparator(true, false);
+        });
+    }
 
     if (btnCompTo3D) {
         btnCompTo3D.addEventListener('click', (e) => {
@@ -3135,14 +3555,12 @@ document.addEventListener('DOMContentLoaded', () => {
             switchMainView('3d');
 
             if (vId === bId) {
-                // Par equivalente: encendemos las 6 esquinas en espejo para ver ambos países completos sin duplicar arcos aislados
                 showOppositeSide = true;
                 setExactCornersAndFrictions([1, 2, 3, 4, 5, 6], []);
                 if (territoryMode === 'fusion') switchTerritoryMode('valpo');
                 generateThreads(true);
                 focusCameraOn(cornerGeometry[vId].x, cornerGeometry[vId].z, 'normal');
             } else {
-                // Dos esquinas distintas: mostramos solo la plaza activa arriba sin duplicar abajo
                 showOppositeSide = false;
                 setExactCornersAndFrictions([vId, bId], []);
                 if (territoryMode === 'fusion') switchTerritoryMode('valpo');
@@ -3152,14 +3570,156 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // --- SECCIÓN 03: ESQUINAS ORDENADAS CON EXPLICACIÓN CLARA Y BARRAS ANIMADAS ---
+    // =========================================================================
+    // SECCIÓN 03: PANORAMA VISUAL SIMPLE CHILE VS ARGENTINA + TARJETAS + ENCUESTAS
+    // =========================================================================
+    const panoramaColumns = document.getElementById('panorama-columns');
+    const panoramaInsightBox = document.getElementById('panorama-insight-box');
     const radCornersGrid = document.getElementById('rad-corners-grid');
     const radRankingExplainer = document.getElementById('rad-ranking-explainer');
     const btnRadBack3D = document.getElementById('btn-rad-back-3d');
+
     let radCityFilter = 'all';
     let radSortBy = 'flow';
+    let panoMetric = 'jaywalk';
+    let panoRoleFilter = 'all';
+
+    function renderPanoramaBoard(animateBars = true) {
+        if (!panoramaColumns) return;
+
+        const valpoList = Object.values(CORNER_ANALYTICS.valpo);
+        const bairesList = Object.values(CORNER_ANALYTICS.baires);
+
+        const metricConf = {
+            jaywalk: {
+                max: 60,
+                avgLbl: 'promedio que cruza por la calle',
+                fmt: x => Math.round(x) + '%',
+                subHint: 'Porcentaje de personas que cruza fuera del paso de cebra',
+                summary: '<strong>¿Qué nos muestra esto?</strong> En <strong>Valparaíso</strong> casi 4 de cada 10 personas (<strong>40% en promedio</strong>) cortan camino por mitad de la calle, llegando hasta un <strong>56% en Cochrane Sur</strong>. En cambio, en <strong>Buenos Aires</strong> los semáforos ordenan mucho más el cruce y el promedio baja a la mitad (<strong>20%</strong>).'
+            },
+            pause: {
+                max: 30,
+                avgLbl: 'promedio que se detiene',
+                fmt: x => fmtDec(x) + '%',
+                subHint: 'Porcentaje de personas que frena a esperar locomoción, semáforo o mirar',
+                summary: '<strong>¿Qué nos muestra esto?</strong> En <strong>Buenos Aires</strong> se detiene casi el doble de gente que en Chile (<strong>14,3% frente a 7,8%</strong>), sobre todo frente a la <strong>Catedral (26,1%)</strong> por los paseos turísticos y frente al <strong>Banco Nación (22,9%)</strong> esperando cruzar la avenida. En Valparaíso casi todos van de paso rápido.'
+            },
+            flow: {
+                max: 32,
+                avgLbl: 'promedio por minuto',
+                fmt: x => fmtDec(x) + ' /min',
+                subHint: 'Cantidad de personas que caminan por la esquina en cada minuto',
+                summary: '<strong>¿Qué nos muestra esto?</strong> En el promedio general, las esquinas de <strong>Valparaíso</strong> mantienen un paso más parejo y constante (<strong>22,8 personas/min</strong> frente a <strong>16,8 en Buenos Aires</strong>), pero la esquina número uno de ambos países está en Argentina: <strong>Calle Reconquista, con 30,9 personas por minuto</strong>.'
+            }
+        }[panoMetric];
+
+        const avgValpo = valpoList.reduce((acc, it) => acc + it[panoMetric], 0) / valpoList.length;
+        const avgBaires = bairesList.reduce((acc, it) => acc + it[panoMetric], 0) / bairesList.length;
+
+        const buildCityColumn = (title, sub, list, avgVal) => {
+            const sorted = list.slice().sort((a, b) => b[panoMetric] - a[panoMetric]);
+            const avgLeftPct = Math.min(98, Math.max(4, (avgVal / metricConf.max) * 100));
+
+            const rowsHtml = sorted.map(it => {
+                const col = hexFromInt(isLightMode ? cornerGeometry[it.id].lightColor : cornerGeometry[it.id].color);
+                const wPct = Math.min(100, Math.max(4, (it[panoMetric] / metricConf.max) * 100));
+                const dimmed = (panoRoleFilter !== 'all' && it.role !== panoRoleFilter);
+                return `
+                    <div class="pano-row ${dimmed ? 'is-dimmed' : ''}" data-pano-city="${it.city}" data-pano-corner="${it.id}" title="Haz clic para enfocar ${it.short} en el Mapa 3D">
+                        <div class="pano-row-top">
+                            <span class="pano-row-name">
+                                <i class="pano-dot-num ${!isLightMode && it.id === 2 ? 'is-yellow' : ''}" style="background:${col}; font-style:normal">${it.id}</i>
+                                <span class="pano-name-txt"><strong>${it.short}</strong><em>· ${it.placeTag}</em></span>
+                            </span>
+                            <span class="pano-row-val" style="color:${col}">${metricConf.fmt(it[panoMetric])}</span>
+                        </div>
+                        <div class="pano-bar-track">
+                            <div class="pano-bar-fill" style="width:${wPct}%; background:${col}"></div>
+                            <span class="pano-avg-line" style="left:${avgLeftPct}%" title="Promedio de esta ciudad: ${metricConf.fmt(avgVal)}"></span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            return `
+                <div class="pano-city-col">
+                    <div class="pano-city-head">
+                        <div class="pano-city-title">
+                            <strong>${title}</strong>
+                            <span>${sub}</span>
+                        </div>
+                        <div class="pano-avg-badge">
+                            <strong>${metricConf.fmt(avgVal)}</strong>
+                            <span>${metricConf.avgLbl}</span>
+                        </div>
+                    </div>
+                    <div class="pano-rows-list">${rowsHtml}</div>
+                </div>
+            `;
+        };
+
+        panoramaColumns.innerHTML =
+            buildCityColumn('Valparaíso · Plaza Sotomayor', 'Chile · 6 esquinas ordenadas de mayor a menor', valpoList, avgValpo) +
+            buildCityColumn('Buenos Aires · Plaza de Mayo', 'Argentina · 6 esquinas ordenadas de mayor a menor', bairesList, avgBaires);
+
+        if (animateBars && typeof gsap !== 'undefined' && currentMainView === 'radiografia') {
+            gsap.fromTo(panoramaColumns.querySelectorAll('.pano-bar-fill'),
+                { scaleX: 0 },
+                { scaleX: 1, duration: 0.68, stagger: 0.03, ease: 'expo.out' }
+            );
+        }
+
+        panoramaColumns.querySelectorAll('.pano-row').forEach(rowEl => {
+            rowEl.addEventListener('click', () => {
+                const targetCity = rowEl.getAttribute('data-pano-city');
+                const cId = Number(rowEl.getAttribute('data-pano-corner'));
+                switchMainView('3d');
+                showOppositeSide = false;
+                setExactCornersAndFrictions([1, 2, 3, 4, 5, 6], []);
+                if (territoryMode !== targetCity) switchTerritoryMode(targetCity);
+                generateThreads(true);
+                focusCameraOn(cornerGeometry[cId].x, cornerGeometry[cId].z, 'normal');
+            });
+        });
+
+        if (panoramaInsightBox) {
+            if (panoRoleFilter === 'all') {
+                panoramaInsightBox.innerHTML = metricConf.summary;
+            } else {
+                const roleNames = {
+                    paradero: 'Esquinas con paradero de micro o bus',
+                    oficinas: 'Esquinas de paso rápido por bancos y oficinas',
+                    paseo: 'Esquinas con salida de tren / subte y paseo'
+                };
+                const allMatching = valpoList.concat(bairesList).filter(it => it.role === panoRoleFilter);
+                const listTxt = allMatching.map(m => `${m.short} (${m.cityLabel})`).join(', ');
+                panoramaInsightBox.innerHTML = `<strong>Viendo solo «${roleNames[panoRoleFilter]}»:</strong> Destacamos esas <strong>${allMatching.length} esquinas</strong> arriba y también filtramos las tarjetas de abajo (${listTxt}). Vuelve a pulsar «Todas las esquinas» para ver las 12 completas.`;
+            }
+        }
+    }
+
+    document.querySelectorAll('.pano-q-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            panoMetric = btn.dataset.panoMetric;
+            document.querySelectorAll('.pano-q-btn').forEach(b => b.classList.toggle('active', b === btn));
+            renderPanoramaBoard(true);
+        });
+    });
+
+    document.querySelectorAll('.pano-role-pill').forEach(pill => {
+        pill.addEventListener('click', (e) => {
+            e.preventDefault();
+            panoRoleFilter = pill.dataset.panoRole;
+            document.querySelectorAll('.pano-role-pill').forEach(p => p.classList.toggle('active', p === pill));
+            renderPanoramaBoard(true);
+            renderRadiografia(true);
+        });
+    });
 
     function renderRadiografia(animateCards = true) {
+        renderPanoramaBoard(animateCards);
         if (!radCornersGrid) return;
         let items = [];
         if (radCityFilter === 'all' || radCityFilter === 'valpo') {
@@ -3168,46 +3728,51 @@ document.addEventListener('DOMContentLoaded', () => {
         if (radCityFilter === 'all' || radCityFilter === 'baires') {
             items = items.concat(Object.values(CORNER_ANALYTICS.baires));
         }
+        if (panoRoleFilter !== 'all') {
+            items = items.filter(it => it.role === panoRoleFilter);
+        }
 
         const sortMeta = {
             flow: {
                 key: 'flow',
                 max: 31.5,
-                label: 'Personas por minuto',
-                posTag: 'EN FLUJO / MIN',
+                label: 'Gente que pasa por minuto',
+                posTag: 'CON MÁS GENTE',
                 fmt: v => fmtDec(v) + ' pers/min',
-                explain: (top) => `<strong>¿Cómo leer este orden?</strong> Las tarjetas están ordenadas de mayor a menor según <strong>cuántas personas pasan cada minuto</strong>. Por eso el <strong>1° lugar</strong> lo ocupa <strong>${top.short} (${top.cityLabel})</strong> con <strong>${fmtDec(top.flow)} personas/min</strong>, seguida en 2° y 3° lugar por las esquinas que le siguen en ritmo.`
+                explain: (top) => `<strong>¿Por qué están en este orden?</strong> Ordenamos las tarjetas desde la esquina por donde camina más gente cada minuto hasta la más tranquila. El <strong>1° lugar</strong> es <strong>${top.short} (${top.cityLabel})</strong> con <strong>${fmtDec(top.flow)} personas por minuto</strong>.`
             },
             jaywalk: {
                 key: 'jaywalk',
                 max: 58,
-                label: 'Cruza fuera del paso',
+                label: 'Cruzan por mitad de la calle',
                 posTag: 'EN CRUCE POR CALLE',
-                fmt: v => v + '% por calle',
-                explain: (top) => `<strong>¿Cómo leer este orden?</strong> Las tarjetas están ordenadas de mayor a menor según el <strong>porcentaje de personas que cruza fuera del paso de cebra</strong>. El <strong>1° lugar</strong> es <strong>${top.short} (${top.cityLabel})</strong> porque allí el <strong>${top.jaywalk}%</strong> atraviesa directo por la calzada.`
+                fmt: v => v + '% por la calle',
+                explain: (top) => `<strong>¿Por qué están en este orden?</strong> Ordenamos las tarjetas desde donde más gente cruza fuera del paso de cebra hasta la más ordenada. El <strong>1° lugar</strong> es <strong>${top.short} (${top.cityLabel})</strong>, donde el <strong>${top.jaywalk}%</strong> atraviesa directo por la calle.`
             },
             pause: {
                 key: 'pause',
                 max: 28,
                 label: 'Personas que se detienen',
-                posTag: 'EN DETENCIÓN',
+                posTag: 'CON MÁS PAUSA',
                 fmt: v => fmtDec(v) + '% se detiene',
-                explain: (top) => `<strong>¿Cómo leer este orden?</strong> Las tarjetas están ordenadas de mayor a menor según <strong>qué porcentaje de caminantes frena o espera</strong> en la esquina. El <strong>1° lugar</strong> lo tiene <strong>${top.short} (${top.cityLabel})</strong> con un <strong>${fmtDec(top.pause)}% de detención</strong>.`
+                explain: (top) => `<strong>¿Por qué están en este orden?</strong> Ordenamos las tarjetas desde donde más gente se queda parada (esperando locomoción, el semáforo o paseando) hasta donde pasan más rápido. El <strong>1° lugar</strong> es <strong>${top.short} (${top.cityLabel})</strong> con <strong>${fmtDec(top.pause)}%</strong>.`
             },
             vehicles: {
                 key: 'veh',
                 max: 18,
-                label: 'Tráfico de vehículos',
-                posTag: 'EN TRÁFICO',
+                label: 'Autos y buses que pasan',
+                posTag: 'CON MÁS AUTOS',
                 fmt: v => fmtDec(v) + ' autos/min',
-                explain: (top) => `<strong>¿Cómo leer este orden?</strong> Las tarjetas están ordenadas de mayor a menor según <strong>cuántos autos, colectivos o micros pasan por minuto</strong>. El <strong>1° lugar</strong> es <strong>${top.short} (${top.cityLabel})</strong> con <strong>${fmtDec(top.veh)} vehículos/min</strong>.`
+                explain: (top) => `<strong>¿Por qué están en este orden?</strong> Ordenamos las tarjetas desde la esquina con más autos, taxis y buses por minuto hasta la más despejada. El <strong>1° lugar</strong> es <strong>${top.short} (${top.cityLabel})</strong> con <strong>${fmtDec(top.veh)} vehículos por minuto</strong>.`
             }
         }[radSortBy];
 
         items.sort((a, b) => b[sortMeta.key] - a[sortMeta.key]);
 
-        if (radRankingExplainer && items.length > 0) {
-            radRankingExplainer.innerHTML = sortMeta.explain(items[0]);
+        if (radRankingExplainer) {
+            radRankingExplainer.innerHTML = items.length > 0
+                ? sortMeta.explain(items[0])
+                : 'No hay esquinas de este tipo con el filtro de ciudad seleccionado.';
         }
 
         radCornersGrid.innerHTML = items.map((item, idx) => {
@@ -3231,13 +3796,13 @@ document.addEventListener('DOMContentLoaded', () => {
                         </div>
                     </div>
                     <div class="rc-mini-stats">
-                        <div><strong>${fmtDec(item.flow)}/m</strong><span>Peatones</span></div>
-                        <div><strong>${item.jaywalk}%</strong><span>Cruce calle</span></div>
-                        <div><strong>${fmtDec(item.pause)}%</strong><span>Pausa</span></div>
+                        <div><strong>${fmtDec(item.flow)}/min</strong><span>Gente que pasa</span></div>
+                        <div><strong>${item.jaywalk}%</strong><span>Cruza la calle</span></div>
+                        <div><strong>${fmtDec(item.pause)}%</strong><span>Se detiene</span></div>
                     </div>
                     <div class="rc-foot">
-                        <span class="rc-sample">${formatNumber(item.total)} pers. (${item.min} min)</span>
-                        <button class="rc-jump-btn" data-jump-city="${item.city}" data-jump-corner="${item.id}">Enfocar 3D ↗</button>
+                        <span class="rc-sample">${item.placeTag}</span>
+                        <button class="rc-jump-btn" data-jump-city="${item.city}" data-jump-corner="${item.id}">Ver en 3D ↗</button>
                     </div>
                 </article>
             `;
@@ -3292,7 +3857,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Re-animar barras de encuestas al hacer scroll hasta el bloque inferior de la Sección 03
     const surveyBlockEl = document.querySelector('.rad-surveys-block');
     if (surveyBlockEl && typeof IntersectionObserver !== 'undefined') {
         const obs = new IntersectionObserver((entries) => {
@@ -3305,9 +3869,899 @@ document.addEventListener('DOMContentLoaded', () => {
         obs.observe(surveyBlockEl);
     }
 
+    if (typeof drawCapsuleSvg === 'function') drawCapsuleSvg();
     renderComparator(false);
     renderRadiografia(false);
+
+    // =========================================================================
+    // MENÚ IZQUIERDO COLAPSABLE + DOCK COMPACTO DE ICONOS ACTIVOS
+    // =========================================================================
+    const btnCollapseSidebar = document.getElementById('btn-collapse-sidebar');
+    const btnExpandSidebar = document.getElementById('btn-expand-sidebar');
+    const railCityBadge = document.getElementById('rail-city-badge');
+    const railCityCode = document.getElementById('rail-city-code');
+    const railMapBtn = document.getElementById('rail-map-btn');
+    const railScenarioBtn = document.getElementById('rail-scenario-btn');
+    const railThemeBtn = document.getElementById('rail-theme-btn');
+
+    function setSidebarCollapsed(collapsed) {
+        isSidebarCollapsed = Boolean(collapsed);
+        document.body.classList.toggle('sidebar-collapsed', isSidebarCollapsed);
+        updateCameraOffset(true);
+        syncCollapsedRailUI();
+    }
+
+    function syncCollapsedRailUI() {
+        const ds = DATASETS[territoryMode];
+        const allSixOn = areAllSixCornersActive();
+        const showMirrorNow = (territoryMode !== 'fusion') && showOppositeSide && !activeScenario && allSixOn;
+
+        if (railCityBadge && railCityCode) {
+            railCityBadge.classList.remove('is-fusion', 'is-both');
+            if (territoryMode === 'fusion') {
+                railCityCode.innerText = '⊕';
+                railCityBadge.classList.add('is-fusion');
+                railCityBadge.setAttribute('data-rail-tip', 'Viendo ahora: Chile y Argentina unidos (Fusión)');
+            } else if (showMirrorNow) {
+                railCityCode.innerText = '2×';
+                railCityBadge.classList.add('is-both');
+                railCityBadge.setAttribute('data-rail-tip', territoryMode === 'valpo'
+                    ? 'Viendo ambos países: Valparaíso arriba y Buenos Aires abajo'
+                    : 'Viendo ambos países: Buenos Aires arriba y Valparaíso abajo');
+            } else if (territoryMode === 'baires') {
+                railCityCode.innerText = 'AR';
+                railCityBadge.setAttribute('data-rail-tip', 'Viendo ahora: Buenos Aires (clic para ir a Valparaíso)');
+            } else {
+                railCityCode.innerText = 'CL';
+                railCityBadge.setAttribute('data-rail-tip', 'Viendo ahora: Valparaíso (clic para ir a Buenos Aires)');
+            }
+        }
+
+        if (railMapBtn) {
+            railMapBtn.classList.toggle('is-active', !isAbstract);
+            railMapBtn.setAttribute('data-rail-tip', !isAbstract
+                ? 'Mapa de calles y edificios: Visible (clic para ocultarlo)'
+                : 'Mapa de calles y edificios: Oculto (clic para mostrarlo)');
+        }
+
+        document.querySelectorAll('.rail-friction-btn').forEach(rBtn => {
+            const fKey = rBtn.dataset.railFriction;
+            const isOn = Boolean(frictions[fKey]);
+            rBtn.classList.toggle('is-active', isOn);
+            const fLabel = ds.frictions[fKey] ? ds.frictions[fKey].btnLabel : fKey;
+            rBtn.setAttribute('data-rail-tip', `${fLabel}: ${isOn ? 'Encendido' : 'Apagado'} (clic para cambiar)`);
+        });
+
+        if (railScenarioBtn) {
+            const hasScen = Boolean(activeScenario);
+            railScenarioBtn.classList.toggle('is-active', hasScen);
+            const sName = hasScen && ds.scenarios[activeScenario] ? ds.scenarios[activeScenario].btnLabel : 'Ninguno seleccionado';
+            railScenarioBtn.setAttribute('data-rail-tip', `Recorrido destacado: ${sName}`);
+        }
+
+        document.querySelectorAll('.rail-corner-dot').forEach(dotBtn => {
+            const cid = dotBtn.dataset.railCorner;
+            const cOn = Boolean(activeCorners[cid]);
+            const colHex = getCornerActiveHex(cid);
+            dotBtn.style.setProperty('--rc-col', colHex);
+            dotBtn.classList.toggle('is-active', cOn);
+            const cLabel = ds.corners[cid] ? ds.corners[cid].shortLabel : `Esquina ${cid}`;
+            dotBtn.setAttribute('data-rail-tip', `Esquina ${cid} (${cLabel}): ${cOn ? 'Visible' : 'Oculta'}`);
+        });
+
+        if (railThemeBtn) {
+            railThemeBtn.classList.toggle('is-active', !isLightMode);
+            railThemeBtn.setAttribute('data-rail-tip', isLightMode
+                ? 'Fondo Claro activo (clic para pasar a Fondo Oscuro)'
+                : 'Fondo Oscuro activo (clic para pasar a Fondo Claro)');
+        }
+    }
+
+    if (btnCollapseSidebar) {
+        btnCollapseSidebar.addEventListener('click', (e) => {
+            e.preventDefault();
+            setSidebarCollapsed(true);
+        });
+    }
+    if (btnExpandSidebar) {
+        btnExpandSidebar.addEventListener('click', (e) => {
+            e.preventDefault();
+            setSidebarCollapsed(false);
+        });
+    }
+    if (railCityBadge) {
+        railCityBadge.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (isIntroPlaying) return;
+            if (currentMainView !== '3d') switchMainView('3d');
+            if (territoryMode === 'fusion') {
+                switchTerritoryMode('valpo');
+            } else {
+                switchTerritoryMode(territoryMode === 'valpo' ? 'baires' : 'valpo');
+            }
+        });
+    }
+    if (railMapBtn && btnConcreto) {
+        railMapBtn.addEventListener('click', () => btnConcreto.click());
+    }
+    document.querySelectorAll('.rail-friction-btn').forEach(rBtn => {
+        rBtn.addEventListener('click', () => {
+            const target = document.querySelector(`.friction-btn[data-friction="${rBtn.dataset.railFriction}"]`);
+            if (target) target.click();
+        });
+    });
+    if (railScenarioBtn) {
+        railScenarioBtn.addEventListener('click', () => {
+            if (activeScenario) {
+                const cur = document.querySelector(`.scenario-btn[data-scenario="${activeScenario}"]`);
+                if (cur) cur.click();
+            } else {
+                setSidebarCollapsed(false);
+            }
+        });
+    }
+    document.querySelectorAll('.rail-corner-dot').forEach(dotBtn => {
+        dotBtn.addEventListener('click', () => {
+            const target = document.querySelector(`.corner-btn[data-corner="${dotBtn.dataset.railCorner}"]`);
+            if (target) target.click();
+        });
+    });
+    if (railThemeBtn && btnTheme) {
+        railThemeBtn.addEventListener('click', () => btnTheme.click());
+    }
+
+    // =========================================================================
+    // FICHA PROFUNDA DE ESQUINA AL HACER CLIC + ANIMACIÓN EN EL CÍRCULO 3D
+    // (Todo redactado en lenguaje cotidiano y fácil de leer)
+    // =========================================================================
+    const CORNER_DEEP_DATA = {
+        valpo: {
+            1: {
+                sessions: [16.2, 17.2, 30.6, 15.8, 31.9, 41.0, 32.0, 37.3, 23.2, 19.9],
+                peakLbl: 'Momento con más gente: 41 por min',
+                crucesMin: 13.6, habMin: 11.1, otroMin: 2.5, pausaMin: 1.9,
+                partMin: 9.4, taxisMin: 3.4, busesMin: 2.3,
+                aplicaBus: true, microsMin: 1.1, espProm: 3.1, espMax: 8, subenMin: 0.7,
+                safetyLevels: [8, 18, 46, 19, 9],
+                obs: [
+                    { name: 'Muchos autos, taxis y micros doblando', val: '16 por min', pct: 88 },
+                    { name: 'Gente que respeta el paso de cebra', val: '81% cruza bien', pct: 81 },
+                    { name: 'Personas esperando locomoción', val: 'Hasta 8 en fila', pct: 44 }
+                ],
+                feelings: ['Caminata apurada', 'Atención al cruzar', 'Cambio micro a Metro', 'Ruido de motores'],
+                quotes: [
+                    { text: '«En Sotomayor con Blanco pasan tantos autos y colectivos que hay que mirar muy bien antes de cruzar.»', meta: 'Vecino de 51 a 65 años • Esperando locomoción' },
+                    { text: '«Faltan letreros claros para ubicarse rápido entre los paraderos de Calle Blanco y la plaza.»', meta: 'Visitante de 36 a 50 años • De paseo' }
+                ]
+            },
+            2: {
+                sessions: [11.1, 30.9, 42.6, 23.2, 45.2, 42.6, 13.6, 14.0, 15.0],
+                peakLbl: 'Momento con más gente: 45 por min',
+                crucesMin: 9.5, habMin: 6.9, otroMin: 2.6, pausaMin: 2.4,
+                partMin: 9.0, taxisMin: 3.0, busesMin: 1.4,
+                aplicaBus: false, microsMin: 0, espProm: 0, espMax: 0, subenMin: 0,
+                safetyLevels: [6, 16, 48, 20, 10],
+                obs: [
+                    { name: 'Llegada en grupo cuando sale el tren', val: 'Hasta 45 por min', pct: 94 },
+                    { name: 'Personas que cruzan fuera de la cebra', val: '27% por la calle', pct: 48 },
+                    { name: 'Gente que para frente a los locales', val: '9% se detiene', pct: 36 }
+                ],
+                feelings: ['Salida en grupo', 'Paso directo', 'Vista hacia el puerto', 'Muchos estudiantes'],
+                quotes: [
+                    { text: '«Salgo de Estación Puerto directo a hacer mis cosas; cada vez que llega el tren se llena toda la esquina.»', meta: 'Estudiante joven • Usuario del Metro' },
+                    { text: '«Caminando hacia el lado del puerto se echa de menos una vereda más ancha y despejada.»', meta: 'Trabajador de 36 a 50 años • Paso diario' }
+                ]
+            },
+            3: {
+                sessions: [7.0, 26.8, 30.6, 22.2, 39.0, 32.1, 13.7, 9.4, 14.1],
+                peakLbl: 'Momento con más gente: 39 por min',
+                crucesMin: 11.6, habMin: 6.6, otroMin: 4.9, pausaMin: 2.4,
+                partMin: 7.1, taxisMin: 1.7, busesMin: 1.6,
+                aplicaBus: true, microsMin: 1.8, espProm: 6.7, espMax: 19, subenMin: 1.4,
+                safetyLevels: [16, 26, 38, 14, 6],
+                obs: [
+                    { name: 'Vereda llena por la fila de las micros', val: 'Hasta 19 en fila', pct: 95 },
+                    { name: 'Gente que cruza por mitad de cuadra', val: '43% por la calle', pct: 74 },
+                    { name: 'Paso constante de micros', val: 'Casi 2 por min', pct: 82 }
+                ],
+                feelings: ['Vereda estrecha', 'Larga espera de micro', 'Cuesta avanzar', 'Locales abiertos'],
+                quotes: [
+                    { text: '«En calle Cochrane se junta tanta gente esperando micro afuera de los locales que cuesta pasar por la vereda.»', meta: 'Trabajador independiente • Sector Cochrane' },
+                    { text: '«La esquina se vuelve un cuello de botella entre quienes compran, quienes pasan y quienes esperan bus.»', meta: 'Apunte tomado durante la observación en terreno' }
+                ]
+            },
+            4: {
+                sessions: [5.4, 16.5, 27.0, 20.1, 29.8, 26.6, 19.2, 17.9, 17.6],
+                peakLbl: 'Momento con más gente: 30 por min',
+                crucesMin: 10.4, habMin: 4.5, otroMin: 5.9, pausaMin: 1.8,
+                partMin: 5.2, taxisMin: 1.9, busesMin: 1.9,
+                aplicaBus: true, microsMin: 1.6, espProm: 5.6, espMax: 13, subenMin: 1.5,
+                safetyLevels: [19, 28, 35, 12, 6],
+                obs: [
+                    { name: 'Cruzan corriendo por mitad de la calle', val: '56% (la más alta)', pct: 96 },
+                    { name: 'Fila esperando micro hacia el puerto', val: 'Hasta 13 en fila', pct: 68 },
+                    { name: 'Dificultad al cruzar entre los buses', val: 'Cruce incómodo', pct: 78 }
+                ],
+                feelings: ['Cruce en diagonal', 'Peligro con autos', 'Apuro por la micro', 'Calle dispareja'],
+                quotes: [
+                    { text: '«En estos cruces las calles están disparejas y cuesta atravesar cuando vienen las micros.»', meta: 'Pasajero de micro • 36 a 50 años' },
+                    { text: '«Más de la mitad de las personas atraviesa directo por la calle para alcanzar la micro sin dar la vuelta.»', meta: 'Observación directa en la esquina' }
+                ]
+            },
+            5: {
+                sessions: [12.4, 17.0, 32.1, 38.6, 30.3, 20.8, 20.9, 15.3],
+                peakLbl: 'Momento con más gente: 39 por min',
+                crucesMin: 9.0, habMin: 5.0, otroMin: 4.0, pausaMin: 1.2,
+                partMin: 8.2, taxisMin: 0.7, busesMin: 0.5,
+                aplicaBus: false, microsMin: 0, espProm: 0, espMax: 0, subenMin: 0,
+                safetyLevels: [12, 22, 42, 16, 8],
+                obs: [
+                    { name: 'Personas que pasan sin detenerse', val: '95% sigue directo', pct: 95 },
+                    { name: 'Cruzan rápido entre los autos', val: '44% por la calle', pct: 75 },
+                    { name: 'Paso continuo de autos particulares', val: '8 autos por min', pct: 68 }
+                ],
+                feelings: ['Horario de oficina', 'Trámites rápidos', 'Nadie se queda parado', 'Sombra de edificios'],
+                quotes: [
+                    { text: '«En Prat con Sotomayor se llena la vereda en las horas de banco y trámites.»', meta: 'Trabajador de 26 a 35 años • Sector Prat' },
+                    { text: '«Aquí casi nadie se detiene a conversar ni mirar: todos van apurados hacia los paraderos o el Metro.»', meta: 'Observación directa en la esquina' }
+                ]
+            },
+            6: {
+                sessions: [6.9, 21.4, 37.2, 19.5, 32.0, 32.9, 8.6, 2.9, 6.2],
+                peakLbl: 'Momento con más gente: 37 por min',
+                crucesMin: 6.0, habMin: 3.1, otroMin: 2.9, pausaMin: 1.0,
+                partMin: 7.0, taxisMin: 0.8, busesMin: 0.4,
+                aplicaBus: false, microsMin: 0, espProm: 0, espMax: 0, subenMin: 0,
+                safetyLevels: [7, 15, 43, 23, 12],
+                obs: [
+                    { name: 'Cortan camino en diagonal al centro', val: '49% sin paso cebra', pct: 84 },
+                    { name: 'Espacio abierto para mirar y sacar fotos', val: 'Vista despejada', pct: 72 },
+                    { name: 'Pasan muy pocas micros grandes', val: 'Tráfico liviano', pct: 22 }
+                ],
+                feelings: ['Plaza abierta', 'Parada para fotos', 'Cruce en diagonal', 'Edificios históricos'],
+                quotes: [
+                    { text: '«Frente al monumento y al edificio de la Armada los visitantes hacen una pausa corta para sacar fotos.»', meta: 'Apunte tomado durante la observación en terreno' },
+                    { text: '«Al cruzar desde el centro de la plaza hacia las esquinas faltan pasos más claros para el peatón.»', meta: 'Estudiante encuestado en el centro de la plaza' }
+                ]
+            }
+        },
+        baires: {
+            1: {
+                sessions: [13.5, 13.8, 10.2, 25.0],
+                peakLbl: 'Momento con más gente: 25 por min',
+                crucesMin: 9.0, habMin: 7.6, otroMin: 1.4, pausaMin: 1.2,
+                partMin: 3.1, taxisMin: 1.6, busesMin: 1.0,
+                aplicaBus: false, microsMin: 0, espProm: 0, espMax: 0, subenMin: 0,
+                safetyLevels: [2, 8, 25, 38, 27],
+                obs: [
+                    { name: 'Gente que espera la luz verde para cruzar', val: '84% (la más ordenada)', pct: 84 },
+                    { name: 'Cantidad de autos al lado de Casa Rosada', val: '6 autos por min', pct: 38 },
+                    { name: 'Caminata fluida y sin empujones', val: '92% camina cómodo', pct: 92 }
+                ],
+                feelings: ['Cruce muy ordenado', 'Se siente seguro', 'Frente a Casa Rosada', 'Vereda amplia'],
+                quotes: [
+                    { text: '«Se siente muy cómodo caminar por este borde de Plaza de Mayo; los semáforos ordenan bien a todos.»', meta: 'Persona mayor de 65 años • De paseo' },
+                    { text: '«Es la esquina más respetuosa de todo el estudio: casi nadie se lanza a cruzar con luz roja.»', meta: 'Observación directa en calle Balcarce' }
+                ]
+            },
+            2: {
+                sessions: [12.8, 12.6, 8.6, 25.8],
+                peakLbl: 'Momento con más gente: 26 por min',
+                crucesMin: 8.4, habMin: 6.9, otroMin: 1.5, pausaMin: 3.4,
+                partMin: 3.8, taxisMin: 2.1, busesMin: 1.7,
+                aplicaBus: true, microsMin: 0.8, espProm: 3.0, espMax: 7, subenMin: 1.6,
+                safetyLevels: [3, 10, 27, 36, 24],
+                obs: [
+                    { name: 'Espera larga de semáforo en la avenida', val: '23% se detiene', pct: 82 },
+                    { name: 'Personas que cruzan por donde corresponde', val: '83% cruza bien', pct: 83 },
+                    { name: 'Gente subiendo a los colectivos', val: 'Parada constante', pct: 58 }
+                ],
+                feelings: ['Espera de semáforo', 'Avenida muy ancha', 'Parada ordenada', 'Zona de bancos'],
+                quotes: [
+                    { text: '«En los cruces de las avenidas anchas en hora punta toca esperar bastante el semáforo por los buses.»', meta: 'Trabajador de 26 a 35 años • Usuario de colectivo' },
+                    { text: '«Frente al Banco Nación casi una de cada cuatro personas frena a esperar luz verde o su colectivo.»', meta: 'Observación directa en Av. Rivadavia' }
+                ]
+            },
+            3: {
+                sessions: [33.1, 34.0, 29.0, 27.4],
+                peakLbl: 'Momento con más gente: 34 por min',
+                crucesMin: 20.3, habMin: 16.2, otroMin: 4.1, pausaMin: 4.0,
+                partMin: 6.1, taxisMin: 3.4, busesMin: 2.8,
+                aplicaBus: true, microsMin: 1.8, espProm: 6.7, espMax: 10, subenMin: 4.0,
+                safetyLevels: [4, 12, 28, 34, 22],
+                obs: [
+                    { name: 'Paso continuo de gente todo el día', val: '31 por min (1° lugar)', pct: 98 },
+                    { name: 'Cantidad de personas cruzando la calle', val: '20 cruces por min', pct: 94 },
+                    { name: 'Movimiento en paradas de colectivo', val: '4 suben por min', pct: 88 }
+                ],
+                feelings: ['Muchísimas oficinas', 'Paso sin parar', 'Subida a colectivos', 'Cruce lleno'],
+                quotes: [
+                    { text: '«En las esquinas donde se juntan oficinas, autos y colectivos no deja de pasar gente en toda la mañana.»', meta: 'Trabajador de 26 a 35 años • Centro de Bs. As.' },
+                    { text: '«Es la esquina con más personas por minuto de las dos ciudades, y aun así 8 de cada 10 respetan el semáforo.»', meta: 'Observación directa en calle Reconquista' }
+                ]
+            },
+            4: {
+                sessions: [14.3, 14.8, 9.8],
+                peakLbl: 'Momento con más gente: 15 por min',
+                crucesMin: 16.5, habMin: 12.7, otroMin: 3.8, pausaMin: 1.2,
+                partMin: 7.8, taxisMin: 2.4, busesMin: 2.0,
+                aplicaBus: true, microsMin: 1.5, espProm: 6.0, espMax: 14, subenMin: 3.2,
+                safetyLevels: [5, 14, 30, 31, 20],
+                obs: [
+                    { name: 'Fila esperando colectivo en la vereda', val: 'Hasta 14 en fila', pct: 76 },
+                    { name: 'Autos y buses yendo hacia San Telmo', val: '13 autos por min', pct: 74 },
+                    { name: 'Personas que cruzan fuera de la esquina', val: '23% por la calle', pct: 42 }
+                ],
+                feelings: ['Camino a barrios vecinos', 'Fila de colectivo', 'Paso parejo', 'Comercio cercano'],
+                quotes: [
+                    { text: '«Al cruzar por las esquinas del borde sur hay que fijarse bien cuando doblan los buses y autos.»', meta: 'Estudiante universitario • Haciendo trámites' },
+                    { text: '«Aquí se forma la fila más larga esperando colectivo en Plaza de Mayo, con hasta 14 personas.»', meta: 'Observación directa en calle Defensa' }
+                ]
+            },
+            5: {
+                sessions: [17.5, 18.2, 14.8],
+                peakLbl: 'Momento con más gente: 18 por min',
+                crucesMin: 12.4, habMin: 9.4, otroMin: 3.0, pausaMin: 1.1,
+                partMin: 8.8, taxisMin: 4.3, busesMin: 2.1,
+                aplicaBus: false, microsMin: 0, espProm: 0, espMax: 0, subenMin: 0,
+                safetyLevels: [5, 15, 28, 30, 22],
+                obs: [
+                    { name: 'Paso constante de autos, taxis y buses', val: '17 por min (el más alto)', pct: 95 },
+                    { name: 'Gran cantidad de taxis frente al Cabildo', val: '4 taxis por min', pct: 78 },
+                    { name: 'Personas que cruzan fuera de la senda', val: '24% por la calle', pct: 46 }
+                ],
+                feelings: ['Muchos vehículos', 'Frente al Cabildo', 'Avenida diagonal', 'Paso constante'],
+                quotes: [
+                    { text: '«Cerca del Cabildo pasan muchos autos, pero caminar por dentro de la plaza se siente muy seguro.»', meta: 'Visitante de 36 a 50 años • Sector Cabildo' },
+                    { text: '«Por este lado oeste cuesta un poco más cruzar las diagonales cuando cambia el semáforo.»', meta: 'Estudiante de paseo por la plaza' }
+                ]
+            },
+            6: {
+                sessions: [10.9, 10.8, 7.0],
+                peakLbl: 'Momento con más gente: 11 por min',
+                crucesMin: 10.8, habMin: 8.9, otroMin: 1.9, pausaMin: 2.5,
+                partMin: 4.7, taxisMin: 2.4, busesMin: 1.5,
+                aplicaBus: false, microsMin: 0, espProm: 0, espMax: 0, subenMin: 0,
+                safetyLevels: [2, 6, 20, 37, 35],
+                obs: [
+                    { name: 'Gente que se detiene a mirar o descansar', val: '26% (la más pausada)', pct: 94 },
+                    { name: 'Cruce tranquilo hacia el centro de la plaza', val: '82% cruza bien', pct: 82 },
+                    { name: 'Grupos de turistas y salida del Subte', val: 'Mucha vida de paseo', pct: 86 }
+                ],
+                feelings: ['Paseo y fotos', 'Árboles y descanso', 'Salida del Subte', 'Ambiente tranquilo'],
+                quotes: [
+                    { text: '«Solo cuando pasan grupos grandes de turistas o estudiantes se camina más lento; la plaza es comodísima.»', meta: 'Estudiante que cruza la plaza a diario' },
+                    { text: '«Más de una cuarta parte de quienes pasan frente a la Catedral se queda un rato conversando o mirando.»', meta: 'Observación directa frente a la Catedral' }
+                ]
+            }
+        }
+    };
+
+    const cornerDrawer = document.getElementById('corner-detail-drawer');
+    const cddAccentBar = document.getElementById('cdd-accent-bar');
+    const cddBadge = document.getElementById('cdd-badge');
+    const cddCityTag = document.getElementById('cdd-city-tag');
+    const cddTitle = document.getElementById('cdd-title');
+    const cddSubtitle = document.getElementById('cdd-subtitle');
+    const cddBody = document.getElementById('cdd-body');
+    const cddPrevBtn = document.getElementById('cdd-prev-btn');
+    const cddNextBtn = document.getElementById('cdd-next-btn');
+    const cddCloseBtn = document.getElementById('cdd-close-btn');
+    const cddCompareBtn = document.getElementById('cdd-compare-btn');
+    let activeCddTab = 'flujo';
+
+    function refreshPinnedCornerColors() {
+        if (!pinnedCornerId) return;
+        const colInt = getCornerActiveColor(pinnedCornerId);
+        if (selectedHaloRing) {
+            selectedHaloRing.children.forEach(seg => seg.material.color.setHex(colInt));
+        }
+        openCornerDetailDrawer(pinnedCornerId, pinnedCornerCity, false);
+    }
+
+    function triggerCornerCircleAnimation(cornerId) {
+        const g = cornerGeometry[cornerId];
+        const node = cornerNodes[cornerId];
+        if (!g || !node) return;
+
+        const colInt = getCornerActiveColor(cornerId);
+
+        if (selectedHaloRing) {
+            selectedHaloRing.position.set(g.x, 1.15, g.z);
+            selectedHaloRing.children.forEach(seg => seg.material.color.setHex(colInt));
+            selectedHaloRing.visible = true;
+        }
+
+        if (typeof gsap !== 'undefined') {
+            if (node.dot) {
+                gsap.killTweensOf(node.dot.scale);
+                gsap.fromTo(node.dot.scale,
+                    { x: 3.45, y: 3.45, z: 3.45 },
+                    { x: 2.15, y: 2.15, z: 2.15, duration: 0.65, ease: 'elastic.out(1, 0.45)' }
+                );
+            }
+
+            if (clickRippleA && clickRippleB) {
+                [clickRippleA, clickRippleB].forEach((rp, idx) => {
+                    gsap.killTweensOf(rp.scale);
+                    gsap.killTweensOf(rp.material);
+                    rp.position.set(g.x, 1.25, g.z);
+                    rp.material.color.setHex(colInt);
+                    rp.visible = true;
+                    gsap.fromTo(rp.scale,
+                        { x: 0.75, y: 0.75, z: 1 },
+                        {
+                            x: idx === 0 ? 4.4 : 3.2,
+                            y: idx === 0 ? 4.4 : 3.2,
+                            z: 1,
+                            duration: idx === 0 ? 0.95 : 0.85,
+                            delay: idx * 0.16,
+                            ease: 'expo.out'
+                        }
+                    );
+                    gsap.fromTo(rp.material,
+                        { opacity: idx === 0 ? 0.92 : 0.75 },
+                        {
+                            opacity: 0,
+                            duration: idx === 0 ? 0.95 : 0.85,
+                            delay: idx * 0.16,
+                            ease: 'power2.out',
+                            onComplete: () => { rp.visible = false; }
+                        }
+                    );
+                });
+            }
+        }
+    }
+
+    function closeCornerDetailDrawer() {
+        pinnedCornerId = null;
+        pinnedCornerCity = null;
+        if (cornerDrawer) cornerDrawer.classList.remove('visible');
+        if (selectedHaloRing) selectedHaloRing.visible = false;
+
+        const defaultDotScale = isLightMode ? 1.25 : 1.0;
+        for (let k in cornerNodes) {
+            if (cornerNodes[k] && cornerNodes[k].dot && typeof gsap !== 'undefined') {
+                gsap.to(cornerNodes[k].dot.scale, { x: defaultDotScale, y: defaultDotScale, z: defaultDotScale, duration: 0.3 });
+            }
+        }
+        if (!hoveredTarget) {
+            setWaveHighlight(null, null);
+        }
+    }
+
+    function renderCornerDetailBody(animateIn = true) {
+        if (!cddBody || !pinnedCornerId) return;
+        const cid = Number(pinnedCornerId);
+        const hex = getCornerActiveHex(cid);
+        const cityKey = (territoryMode === 'fusion')
+            ? 'valpo'
+            : ((pinnedCornerCity === 'valpo' || pinnedCornerCity === 'baires') ? pinnedCornerCity : territoryMode);
+
+        const isFusion = (territoryMode === 'fusion');
+        const ca = CORNER_ANALYTICS[cityKey][cid];
+        const deep = CORNER_DEEP_DATA[cityKey][cid];
+        const dsCorner = DATASETS[cityKey].corners[cid];
+
+        const caV = CORNER_ANALYTICS.valpo[cid];
+        const caB = CORNER_ANALYTICS.baires[cid];
+        const deepV = CORNER_DEEP_DATA.valpo[cid];
+        const deepB = CORNER_DEEP_DATA.baires[cid];
+
+        if (activeCddTab === 'flujo') {
+            const jayPct = isFusion ? Math.round((caV.jaywalk + caB.jaywalk) / 2) : ca.jaywalk;
+            const formalPct = 100 - jayPct;
+            const radius = 38;
+            const circum = 2 * Math.PI * radius;
+            const formalLen = (formalPct / 100) * circum;
+            const jayLen = circum - formalLen;
+
+            const sessionsArr = isFusion ? deepV.sessions : deep.sessions;
+            const maxSess = Math.max(...sessionsArr, 1);
+            const sparkHtml = sessionsArr.map((val, idx) => {
+                const hPct = Math.max(10, Math.round((val / maxSess) * 100));
+                const isPeak = val === maxSess;
+                return `
+                    <div class="cdd-spark-col" title="Medición ${idx + 1}: ${fmtDec(val)} personas por minuto">
+                        <div class="cdd-spark-bar" style="height:${hPct}%; background:${isPeak ? hex : (isLightMode ? 'rgba(17,17,21,0.24)' : 'rgba(255,255,255,0.25)')}"></div>
+                        <span class="cdd-spark-lbl">M${idx + 1}</span>
+                    </div>
+                `;
+            }).join('');
+
+            const totPers = isFusion ? (caV.total + caB.total) : ca.total;
+            const avgFlow = isFusion ? ((caV.total + caB.total) / (caV.min + caB.min)) : ca.flow;
+            const pausePct = isFusion ? ((caV.pause + caB.pause) / 2) : ca.pause;
+
+            cddBody.innerHTML = `
+                <div class="cdd-donut-card">
+                    <div class="cdd-donut-wrap">
+                        <svg class="cdd-donut-svg" viewBox="0 0 96 96">
+                            <circle cx="48" cy="48" r="${radius}" fill="none" stroke="${isLightMode ? 'rgba(17,17,21,0.10)' : 'rgba(255,255,255,0.10)'}" stroke-width="10"/>
+                            <circle class="cdd-donut-formal" cx="48" cy="48" r="${radius}" fill="none" stroke="${hex}" stroke-width="10" stroke-dasharray="${formalLen.toFixed(1)} ${circum.toFixed(1)}" stroke-dashoffset="0" stroke-linecap="round"/>
+                            <circle class="cdd-donut-jay" cx="48" cy="48" r="${radius}" fill="none" stroke="#ff5252" stroke-width="10" stroke-dasharray="${Math.max(0, jayLen - 3).toFixed(1)} ${circum.toFixed(1)}" stroke-dashoffset="${(-formalLen).toFixed(1)}"/>
+                        </svg>
+                        <div class="cdd-donut-center">
+                            <strong id="cdd-donut-num" style="color:${hex}">${formalPct}%</strong>
+                            <span>cruza bien</span>
+                        </div>
+                    </div>
+                    <div class="cdd-donut-legend">
+                        <span class="cdd-dl-title">${isFusion ? 'Promedio entre ambas plazas' : '¿Por dónde cruza la calle la gente?'}</span>
+                        <div class="cdd-dl-row">
+                            <span class="cdd-dl-lbl"><i class="cdd-dl-swatch" style="background:${hex}"></i>Usa el paso o semáforo</span>
+                            <strong>${formalPct}%</strong>
+                        </div>
+                        <div class="cdd-dl-row">
+                            <span class="cdd-dl-lbl"><i class="cdd-dl-swatch" style="background:#ff5252"></i>Cruza por mitad de calle</span>
+                            <strong style="color:#ff5252">${jayPct}%</strong>
+                        </div>
+                        <div class="cdd-dl-row" style="opacity:0.75; font-size:0.63em">
+                            <span>Personas que cruzan la calle</span>
+                            <span>${fmtDec(isFusion ? (deepV.crucesMin + deepB.crucesMin) : deep.crucesMin)} por min</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="cdd-kpi-strip">
+                    <div class="cdd-kpi-cell">
+                        <strong style="color:${hex}">${fmtDec(avgFlow)}/min</strong>
+                        <span>Pasan por aquí</span>
+                    </div>
+                    <div class="cdd-kpi-cell">
+                        <strong>${fmtDec(pausePct)}%</strong>
+                        <span>Se queda detenido</span>
+                    </div>
+                    <div class="cdd-kpi-cell">
+                        <strong>${formatNumber(totPers)}</strong>
+                        <span>Total observado</span>
+                    </div>
+                </div>
+
+                <div class="cdd-section-box">
+                    <div class="cdd-sec-head">
+                        <h4>¿Cambia según el día y la hora?</h4>
+                        <span style="color:${hex}">${isFusion ? deepV.peakLbl : deep.peakLbl}</span>
+                    </div>
+                    <div class="cdd-spark-bars">${sparkHtml}</div>
+                </div>
+
+                <p class="cdd-narrative">${isFusion ? DATASETS.fusion.corners[cid].data : dsCorner.data}</p>
+            `;
+
+            if (animateIn && typeof gsap !== 'undefined') {
+                const formalRing = cddBody.querySelector('.cdd-donut-formal');
+                if (formalRing) {
+                    gsap.fromTo(formalRing, { strokeDasharray: `0 ${circum.toFixed(1)}` }, { strokeDasharray: `${formalLen.toFixed(1)} ${circum.toFixed(1)}`, duration: 0.75, ease: 'expo.out' });
+                }
+                const numEl = document.getElementById('cdd-donut-num');
+                const cnt = { v: 0 };
+                gsap.to(cnt, {
+                    v: formalPct,
+                    duration: 0.65,
+                    ease: 'power2.out',
+                    onUpdate: () => { if (numEl) numEl.innerText = Math.round(cnt.v) + '%'; }
+                });
+                gsap.fromTo(cddBody.querySelectorAll('.cdd-spark-bar'),
+                    { scaleY: 0 },
+                    { scaleY: 1, duration: 0.55, stagger: 0.035, ease: 'back.out(1.4)' }
+                );
+            }
+        } else if (activeCddTab === 'trafico') {
+            const dUse = isFusion ? {
+                veh: caV.veh + caB.veh,
+                partMin: deepV.partMin + deepB.partMin,
+                taxisMin: deepV.taxisMin + deepB.taxisMin,
+                busesMin: deepV.busesMin + deepB.busesMin,
+                aplicaBus: deepV.aplicaBus || deepB.aplicaBus,
+                microsMin: (deepV.microsMin || 0) + (deepB.microsMin || 0),
+                espProm: Math.max(deepV.espProm || 0, deepB.espProm || 0),
+                espMax: Math.max(deepV.espMax || 0, deepB.espMax || 0),
+                subenMin: (deepV.subenMin || 0) + (deepB.subenMin || 0)
+            } : {
+                veh: ca.veh,
+                partMin: deep.partMin,
+                taxisMin: deep.taxisMin,
+                busesMin: deep.busesMin,
+                aplicaBus: deep.aplicaBus,
+                microsMin: deep.microsMin,
+                espProm: deep.espProm,
+                espMax: deep.espMax,
+                subenMin: deep.subenMin
+            };
+
+            const maxVehBar = isFusion ? 20 : 12;
+            const vRows = [
+                { lbl: 'Autos particulares', val: dUse.partMin, col: hex },
+                { lbl: 'Taxis y colectivos', val: dUse.taxisMin, col: '#e5a91b' },
+                { lbl: 'Micros y buses', val: dUse.busesMin, col: '#ff5252' }
+            ];
+
+            cddBody.innerHTML = `
+                <div class="cdd-section-box">
+                    <div class="cdd-sec-head">
+                        <h4>¿Cuántos vehículos pasan aquí? (${fmtDec(dUse.veh)} por min)</h4>
+                        <span>En la calle</span>
+                    </div>
+                    <div class="cdd-hbar-list">
+                        ${vRows.map(r => `
+                            <div class="cdd-hbar-item">
+                                <div class="cdd-hbar-top">
+                                    <span>${r.lbl}</span>
+                                    <strong>${fmtDec(r.val)} por min</strong>
+                                </div>
+                                <div class="cdd-hbar-track">
+                                    <div class="cdd-hbar-fill" style="width:${Math.min(100, Math.max(5, (r.val / maxVehBar) * 100))}%; background:${r.col}"></div>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+
+                <div class="cdd-section-box">
+                    <div class="cdd-sec-head">
+                        <h4>¿Se junta fila esperando micro o bus?</h4>
+                        <span style="color:${hex}">${dUse.aplicaBus ? 'Sí hay paradero' : 'No hay paradero'}</span>
+                    </div>
+                    ${dUse.aplicaBus ? `
+                        <div class="cdd-kpi-strip">
+                            <div class="cdd-kpi-cell">
+                                <strong style="color:${hex}">${fmtDec(dUse.microsMin)}/min</strong>
+                                <span>Buses que pasan</span>
+                            </div>
+                            <div class="cdd-kpi-cell">
+                                <strong>${dUse.espMax} pers.</strong>
+                                <span>Fila más larga</span>
+                            </div>
+                            <div class="cdd-kpi-cell">
+                                <strong>${fmtDec(dUse.subenMin)}/min</strong>
+                                <span>Suben al bus</span>
+                            </div>
+                        </div>
+                    ` : `
+                        <p class="cdd-narrative">En esta esquina no paran micros ni colectivos, por eso la vereda se mantiene más despejada y la gente pasa sin hacer fila.</p>
+                    `}
+                </div>
+
+                ${isFusion ? `
+                    <div class="cdd-quote-card" style="border-left-color:${hex}">
+                        <strong>Comparación directa:</strong> En ${caV.short} pasan <strong>${fmtDec(caV.veh)} vehículos/min</strong> (${caV.jaywalk}% cruza la calle), y en ${caB.short} pasan <strong>${fmtDec(caB.veh)} vehículos/min</strong> (${caB.jaywalk}% cruza la calle).
+                    </div>
+                ` : ''}
+            `;
+
+            if (animateIn && typeof gsap !== 'undefined') {
+                gsap.fromTo(cddBody.querySelectorAll('.cdd-hbar-fill'),
+                    { scaleX: 0 },
+                    { scaleX: 1, duration: 0.65, stagger: 0.07, ease: 'expo.out' }
+                );
+            }
+        } else {
+            const obsList = isFusion ? deepV.obs.slice(0, 2).concat(deepB.obs.slice(0, 2)) : deep.obs;
+            const chips = isFusion ? deepV.feelings.slice(0, 2).concat(deepB.feelings.slice(0, 2)) : deep.feelings;
+            const quotes = isFusion ? [deepV.quotes[0], deepB.quotes[0]] : deep.quotes;
+            const lvls = isFusion
+                ? deepV.safetyLevels.map((v, i) => Math.round((v + deepB.safetyLevels[i]) / 2))
+                : deep.safetyLevels;
+            const notaNames = ['1 · Inseguro', '2 · Poco', '3 · Regular', '4 · Seguro', '5 · Muy seg.'];
+
+            cddBody.innerHTML = `
+                <div class="cdd-section-box">
+                    <div class="cdd-sec-head">
+                        <h4>Lo que más se nota al caminar por aquí</h4>
+                        <span>En terreno</span>
+                    </div>
+                    <div class="cdd-hbar-list">
+                        ${obsList.map(o => `
+                            <div class="cdd-hbar-item">
+                                <div class="cdd-hbar-top">
+                                    <span>${o.name}</span>
+                                    <strong style="color:${hex}">${o.val}</strong>
+                                </div>
+                                <div class="cdd-hbar-track">
+                                    <div class="cdd-hbar-fill" style="width:${o.pct}%; background:${hex}"></div>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+
+                <div class="cdd-section-box">
+                    <div class="cdd-sec-head">
+                        <h4>¿Qué tan seguro se siente este sector? (nota 1 a 5)</h4>
+                        <span>Encuestas</span>
+                    </div>
+                    <div class="cdd-spark-bars" style="height:52px">
+                        ${lvls.map((pct, idx) => `
+                            <div class="cdd-spark-col" title="${notaNames[idx]}: ${pct}% de las respuestas">
+                                <div class="cdd-spark-bar" style="height:${Math.max(12, pct * 1.9)}%; background:${idx >= 3 ? hex : (idx === 2 ? '#e5a91b' : '#ff5252')}"></div>
+                                <span class="cdd-spark-lbl">${idx + 1} (${pct}%)</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+
+                <div class="cdd-chips-wrap">
+                    ${chips.map(ch => `<span class="cdd-chip-tag">${ch}</span>`).join('')}
+                </div>
+
+                <div>
+                    ${quotes.map(q => `
+                        <div class="cdd-quote-card" style="border-left-color:${hex}">
+                            ${q.text}
+                            <span class="cdd-quote-meta">${q.meta}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+
+            if (animateIn && typeof gsap !== 'undefined') {
+                gsap.fromTo(cddBody.querySelectorAll('.cdd-hbar-fill'),
+                    { scaleX: 0 },
+                    { scaleX: 1, duration: 0.65, stagger: 0.06, ease: 'expo.out' }
+                );
+                gsap.fromTo(cddBody.querySelectorAll('.cdd-spark-bar'),
+                    { scaleY: 0 },
+                    { scaleY: 1, duration: 0.5, stagger: 0.05, ease: 'back.out(1.4)' }
+                );
+                gsap.fromTo(cddBody.querySelectorAll('.cdd-chip-tag, .cdd-quote-card'),
+                    { opacity: 0, y: 6 },
+                    { opacity: 1, y: 0, duration: 0.35, stagger: 0.04, ease: 'power2.out' }
+                );
+            }
+        }
+    }
+
+    function openCornerDetailDrawer(cornerId, forcedCity = null, trigger3DRipple = true) {
+        if (!cornerDrawer || !cornerGeometry[cornerId]) return;
+        pinnedCornerId = String(cornerId);
+        pinnedCornerCity = forcedCity;
+
+        closeWaveGuide();
+        tooltip.classList.remove('visible');
+
+        const cid = Number(cornerId);
+        const g = cornerGeometry[cid];
+        const hex = getCornerActiveHex(cid);
+
+        const cityKey = (territoryMode === 'fusion')
+            ? 'fusion'
+            : ((forcedCity === 'valpo' || forcedCity === 'baires') ? forcedCity : territoryMode);
+        const cInfo = DATASETS[cityKey].corners[cid];
+
+        if (cddAccentBar) cddAccentBar.style.background = hex;
+        if (cddBadge) {
+            cddBadge.innerText = `ESQUINA ${cid} • ${g.colorName.toUpperCase()}`;
+            cddBadge.style.background = hex;
+            cddBadge.style.color = (!isLightMode && cid === 2) ? '#111115' : '#ffffff';
+        }
+        if (cddCityTag) {
+            cddCityTag.innerText = cityKey === 'fusion'
+                ? 'CHILE + ARGENTINA'
+                : (cityKey === 'baires' ? 'PLAZA DE MAYO • BS. AS.' : 'PLAZA SOTOMAYOR • VALPO');
+        }
+        if (cddTitle) cddTitle.innerText = cInfo.fullName;
+        if (cddSubtitle) {
+            cddSubtitle.innerText = `Pasan unas ${Math.round(cInfo.peatonesMin)} personas por minuto`;
+        }
+        if (cddCompareBtn) {
+            cddCompareBtn.style.background = hex;
+            cddCompareBtn.style.color = (!isLightMode && cid === 2) ? '#111115' : '#ffffff';
+            const otherShort = cityKey === 'baires'
+                ? CORNER_ANALYTICS.valpo[cid].short
+                : CORNER_ANALYTICS.baires[cid].short;
+            cddCompareBtn.innerText = cityKey === 'fusion'
+                ? `Ver esta pareja en 02 · Comparador ↗`
+                : `Comparar cara a cara con ${otherShort} ↗`;
+        }
+
+        setWaveHighlight(cid, null);
+        if (trigger3DRipple) {
+            triggerCornerCircleAnimation(cid);
+        } else if (selectedHaloRing) {
+            selectedHaloRing.position.set(g.x, 1.15, g.z);
+            selectedHaloRing.children.forEach(seg => seg.material.color.setHex(getCornerActiveColor(cid)));
+            selectedHaloRing.visible = true;
+        }
+
+        cornerDrawer.classList.add('visible');
+        renderCornerDetailBody(true);
+    }
+
+    document.querySelectorAll('.cdd-tab').forEach(tBtn => {
+        tBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            activeCddTab = tBtn.dataset.cddTab;
+            document.querySelectorAll('.cdd-tab').forEach(b => {
+                const isAct = b === tBtn;
+                b.classList.toggle('active', isAct);
+                b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+            });
+            renderCornerDetailBody(true);
+        });
+    });
+
+    if (cddCloseBtn) {
+        cddCloseBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            closeCornerDetailDrawer();
+        });
+    }
+
+    function stepPinnedCorner(delta) {
+        if (!pinnedCornerId) return;
+        const activeList = [1, 2, 3, 4, 5, 6].filter(k => activeCorners[k]);
+        if (activeList.length === 0) return;
+        const curIdx = activeList.indexOf(Number(pinnedCornerId));
+        const nextIdx = (curIdx + delta + activeList.length) % activeList.length;
+        const nextId = activeList[nextIdx];
+        openCornerDetailDrawer(nextId, pinnedCornerCity, true);
+    }
+
+    if (cddPrevBtn) cddPrevBtn.addEventListener('click', () => stepPinnedCorner(-1));
+    if (cddNextBtn) cddNextBtn.addEventListener('click', () => stepPinnedCorner(1));
+
+    if (cddCompareBtn) {
+        cddCompareBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const targetPair = Number(pinnedCornerId) || 1;
+            closeCornerDetailDrawer();
+            switchMainView('comparador');
+            if (typeof focusCapsulePair === 'function') {
+                focusCapsulePair(targetPair);
+            }
+        });
+    }
+
+    // Detección limpia de clic (sin confundir con arrastrar para rotar la cámara 3D)
+    let pointerDownPos = null;
+    container.addEventListener('pointerdown', (ev) => {
+        pointerDownPos = { x: ev.clientX, y: ev.clientY };
+    });
+
+    container.addEventListener('pointerup', (ev) => {
+        if (!pointerDownPos || isIntroPlaying || isFlipping || currentMainView !== '3d') return;
+        const moved = Math.hypot(ev.clientX - pointerDownPos.x, ev.clientY - pointerDownPos.y);
+        pointerDownPos = null;
+        if (moved > 6) return;
+
+        mouse.x = (ev.clientX / window.innerWidth) * 2 - 1;
+        mouse.y = -(ev.clientY / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(mouse, camera);
+
+        const nodeIntersects = raycaster.intersectObjects(hitboxes);
+        for (let i = 0; i < nodeIntersects.length; i++) {
+            const ud = nodeIntersects[i].object.userData;
+            if (ud.type === 'corner' && activeCorners[ud.id]) {
+                openCornerDetailDrawer(ud.id, null, true);
+                return;
+            }
+        }
+
+        const visibleLines = baseLines.filter(l => l.userData.sideGroup && l.userData.sideGroup.visible);
+        if (visibleLines.length > 0) {
+            const waveHits = raycaster.intersectObjects(visibleLines);
+            if (waveHits.length > 0) {
+                const wUd = waveHits[0].object.userData;
+                openCornerDetailDrawer(wUd.cornerId, wUd.city, true);
+                return;
+            }
+        }
+
+        if (pinnedCornerId) {
+            closeCornerDetailDrawer();
+        }
+    });
+
+    document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && pinnedCornerId) {
+            closeCornerDetailDrawer();
+        }
+    });
+
     syncResetButtonVisibility();
+    syncCollapsedRailUI();
 
     const mobileMenuBtn = document.getElementById('mobile-menu-btn');
     const sidebar = document.getElementById('sidebar');
